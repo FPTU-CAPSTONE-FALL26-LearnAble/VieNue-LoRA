@@ -1,4 +1,4 @@
-# 🦜 VieNeu-TTS
+ # 🦜 VieNeu-TTS
 
 [![Awesome](https://img.shields.io/badge/Awesome-NLP-green?logo=github)](https://github.com/keon/awesome-nlp)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Us-5865F2?logo=discord&logoColor=white)](https://discord.gg/yJt8kzjzWZ)
@@ -70,7 +70,7 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
    git clone https://github.com/pnnbao97/VieNeu-TTS.git
    cd VieNeu-TTS
    ```
-
+ cssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss
 2. **Install Dependencies:**
    - **Option 1: CPU & macOS (minimal, torch-free) — recommended for maximum speed** — runs **v3 Turbo via ONNX**
      > 💡 *No GPU required. Installs only the lightweight ONNX stack; **v3 Turbo runs on CPU (48 kHz)** with default voices, voice cloning and emotion cues. PyTorch is never installed.*

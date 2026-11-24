@@ -78,6 +78,7 @@ dependencies = [
     "huggingface_hub", # fetch ONNX / config / tokenizer / voices
     "PyYAML", # gradio config.yaml
     "gradio>=5.49.1", # web UI (vieneu-web)
+    "PyMuPDF>=1.25.0", # PDF upload and text extraction in the web UI
     "librosa>=0.11.0",
     "perth>=0.2.0", # optional audio watermark (skipped gracefully if absent)
 ]
@@ -104,8 +105,7 @@ legacy = [
     "llama-cpp-python==0.3.16; sys_platform != 'win32' or python_version != '3.12'",
 ]
 
-# PDF text extraction. Separate from core to keep the minimal install torch-free.
-# Install with: pip install vieneu[pdf]
+# Backward-compatible extra; PDF extraction is also included in the core install.
 pdf = [
     "PyMuPDF>=1.25.0",
 ]

@@ -1,0 +1,88 @@
+# LearnAble TTS Desktop Agent
+
+Canonical desktop source: this directory in VieNue-LoRA. Backend APIs remain in Backend-LearnAble. Model weights, LoRA checkpoints, Python environments and generated binaries are not part of this source package. The backend copy is retained temporarily for comparison; make future desktop changes here.
+
+Windows tray controller and an independent GPU inference executable for the existing lecturer-owned TTS queue. The controller makes outbound HTTPS requests to the backend/S3. It opens no inbound listener and stores no AWS credentials, lecturer password or JWT. The .NET API remains responsible for university scope, ownership, leases and audio publication.
+
+The implementation follows phases 1–2 of [the technical specification](docs/LearnAble_Local_TTS_Desktop_Agent_Technical_Spec_v1.0.md). Production pairing codes and rotating refresh credentials remain phase 3. This version uses existing registrations that expire after eight hours. Release gates remain: packaged GPU inference, real backend/S3 integration, fresh Windows installation, and hardware benchmarks. Unit tests alone do not establish these.
+
+## Install and connect
+
+1. Install `LearnAble-TTS-Setup.exe`. Installation is per user. Keep **Start with Windows** selected to run the agent after Windows sign-in.
+2. From the tray, open **Settings**. Enter the HTTPS backend URL including `/api/v1`, the HTTPS lecturer dashboard URL, and a device label. The included runtime executable is selected automatically.
+3. Select **Check for Updates / Install Package → Model**. Obtain the HTTPS manifest URL and its SHA-256 through a trusted operator channel. Download is resumable; file hashes and sizes are checked before activation. Alternatively select an already verified local model folder in Settings.
+4. On the backend's `/local-tts/` page, sign in as Lecturer, expand **Kết nối LearnAble TTS Desktop Agent**, and register the device. Copy the returned agent ID, expiry and masked token into **Pair Device**. The clipboard token is available once and the page clears the details after two minutes. Clear the clipboard after pasting.
+5. Use **Check GPU**, then generate narration on the lecturer web page. The agent loads the model only after claiming work, creates finalized PCM16 WAV, uploads the staging object and requests backend completion. Preview and approval remain on the web page.
+
+Credentials are stored with Windows Credential Manager explicitly; there is no alternate keyring/plaintext fallback. An agent must unpair before switching accounts. **Unpair Device** revokes the current registration and removes its local credential. If offline or connected to an older server without self-revoke, the app removes the local secret and tells the user to revoke on the lecturer dashboard. Re-pair after expiry; there is no indefinite background token.
+
+## Lifecycle and storage
+
+Data lives under `%LOCALAPPDATA%\LearnAbleTTS\` (override with `LEARNABLE_TTS_HOME` for development):
+
+```text
+config/      Public settings and single-instance lock
+logs/        Redacted structured logs; 14 daily rotations
+jobs/        Stage journals and temporary per-job WAV
+models/      Verified immutable model versions
+runtime/     Independently downloaded runtime versions
+```
+
+**Pause** finishes the current job and stops claiming. **Exit** stops new work, terminates inference, and allows cleanup; interrupted work is recovered by backend lease expiry. A Windows Job Object ties child inference lifetime to its controller, including controller crashes. Restart never uploads or completes a job based on a local WAV/journal. Old temporary work is discarded; the backend remains the source of truth.
+
+No model weights remain loaded while Idle. Model execution is in a separate process per job; this trades cold-start time for deterministic VRAM release and cancellation. Readiness checks query CUDA properties without loading weights. Lease renewal runs in a separate thread during model loading, synthesis and upload. Renewed expiry comes from the backend response; older null responses use the originally granted lifetime conservatively. A failed renewal stops further upload/completion. Completion response loss has bounded idempotent retries; uncertain completion is never followed by a fail mutation.
+
+Model/runtime packages are activated only while work is stopped. New downloads use a staging directory, verify every file, then rename atomically. Existing version directories cannot be overwritten with different manifests. Prior versions remain available for manual rollback through Settings; automatic deletion of prior versions is intentionally not enabled. Runtime/model authenticity depends on the operator's trusted manifest hash. Do not accept a hash delivered through the same untrusted channel as a package.
+
+Normal logs include only event codes, valid job IDs and bounded numeric durations/sizes. SDK output, text, tokens, signed URLs and exception strings are suppressed. The runtime is passed only inference parameters, not device credentials. It runs with Hugging Face/Transformers offline mode enabled and strips cloud/database credential variables from its environment.
+
+## Backend compatibility
+
+Existing device protocol is retained. Two backward-compatible additions are included:
+
+- `POST /api/v1/tts-jobs/{jobId}/heartbeat` now returns `data.leaseExpiresAt`; clients ignoring response data continue to work.
+- `DELETE /api/v1/tts-agents/current` requires `TtsAgent` authentication and revokes only the authenticated device. No client-supplied device/lecturer/tenant identifier is accepted.
+
+No database migration is needed. Server question/assistant `ITtsClient` flows are unchanged. The supplied backend static lecturer page provides controlled PoC registration; the separate frontend repository was not changed.
+
+## Build on Windows x64
+
+Use an isolated controller environment with [packaging/controller-requirements.txt](packaging/controller-requirements.txt), plus a separate reviewed GPU environment containing the VieNeu SDK and dependencies. Do not install the GPU stack into the controller environment. Install PyInstaller in the runtime build environment as release tooling.
+
+From `tts-agent/`:
+
+```powershell
+python -m PyInstaller --noconfirm packaging/controller.spec
+# In the reviewed GPU environment:
+python -m PyInstaller --noconfirm packaging/runtime.spec
+# Use the installed/portable Inno Setup compiler:
+ISCC.exe packaging/LearnAbleTTS.iss
+```
+
+Or call `scripts/build_windows.ps1` with explicit `-ControllerPython`, `-RuntimePython` and `-InnoCompiler` executable paths. It installs no dependencies. Output is `dist/installer/LearnAble-TTS-Setup.exe`; the separate onedir builds are `dist/LearnAble-TTS-Agent/` and `dist/LearnAble-TTS-Runtime/`. The installer does not include model weights. Code-sign release installers with the organization's certificate; no certificate is supplied by this repository.
+
+The runtime specification includes the verified base's Qwen3 model/Qwen2 tokenizer and the legacy SDK dependencies. It does not select the SDK's default v3 Turbo or a GGUF fallback. Native DLL and dynamic import behavior must be exercised in the resulting executable, not inferred from a successful source run.
+
+The Inno script starts only after user sign-in and writes HKCU startup configuration. Uninstall removes application/startup files; models/configuration and Credential Manager entries are retained to avoid silently destroying user data. Unpair before uninstalling to revoke/remove the credential. Manual removal of retained user data is documented in Settings/data paths above.
+
+## Prepare model/runtime packages
+
+`scripts/prepare_package.py` materializes an offline model package from existing Hugging Face caches and a local adapter. Required arguments are `--adapter-dir`, a new `--output` folder, `--base-url`, `--model-version`, `--weight-license` and `--voice-license`. It never publishes files, downloads weights or includes Trainer pickle state. It copies base/tokenizer, adapter, voices and codec cache, then writes `manifest.json` and `manifest.sha256`.
+
+The existing model manifest contract uses `modelId`, `modelVersion`, `license`, `provenance`, `runtime` and `files`. Runtime fields include backbonePath, adapterPath, codecCachePath, presetVoice, voiceId, weightLicense and voiceLicense. Each file has path, size, SHA-256 and HTTPS URL. Pin base/codec revisions through the prepared snapshot/provenance and review all executable model code. `trust_remote_code` in the upstream SDK makes this review necessary even for an offline package.
+
+`scripts/prepare_runtime_package.py` manifests a reviewed runtime onedir build for independent distribution. Its arguments are `--source`, a new `--output`, `--version`, `--base-url` and `--license`. Runtime manifests identify `modelId=learnable-tts-runtime` and the verified `entrypoint`. No script uploads packages or alters S3 policy. Review weight/voice redistribution rights before publishing a model package.
+
+## Developer commands
+
+The CLI remains available for headless development. Set `LEARNABLE_API_URL` to the HTTPS API base including `/api/v1`. Pair by importing a web registration using `pair --agent-id ... --expires-at ...`; the token is requested through a hidden prompt. `run --model-dir ...` uses the separate runtime bridge; pass `--runtime-exe` for a packaged runtime. Source-mode runs can use the same reviewed Python environment for the runtime launcher. The legacy local `--adapter-dir`/`--adapter-sha256` mode is retained for developer testing and runs in a child process as well.
+
+```powershell
+python -B tests/run_tests.py
+# In the separate Backend-LearnAble repository: dotnet build LearnAble.BE.sln
+# In Backend-LearnAble: dotnet test tests/LearnAble.Tests/LearnAble.Tests.csproj --filter "FullyQualifiedName~LocalTts|FullyQualifiedName~TtsClient|FullyQualifiedName~MaterialApi"
+```
+
+Tests mock network/model operations, validate failure and lease behavior, and include an offscreen Qt tray startup test when Qt/Windows is present. `scripts/gpu_smoke.py` explicitly runs the real local GPU adapter against cached artifacts; it is separate from the unit suite. A short smoke success does not prove the proposed 4 GB minimum across page lengths or establish pronunciation quality.
+
+Implementation references: [Qt tray API](https://doc.qt.io/qtforpython-6/PySide6/QtWidgets/QSystemTrayIcon.html), [PyInstaller runtime paths](https://pyinstaller.org/en/stable/runtime-information.html), [Inno portable compiler notes](https://jrsoftware.org/inno-setup/documentation/topic_technotes.htm), [VieNeu system requirements](https://docs.vieneu.io/vi/docs/getting-started/system-requirements/). Upstream system requirements cover several model/runtime families; they are not a benchmark for this LearnAble adapter.

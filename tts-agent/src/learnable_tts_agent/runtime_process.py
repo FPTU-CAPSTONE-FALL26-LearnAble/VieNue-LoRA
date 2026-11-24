@@ -1,0 +1,84 @@
+"""Controller-side runtime bridge; importing it never imports torch or the SDK."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from .errors import AgentError
+
+
+class RuntimeAdapter:
+    def __init__(self, model_dir, command, manifest, local_setup=None):
+        self.folder, self.command = Path(model_dir), list(command)
+        if not self.command or not Path(self.command[0]).is_file():
+            raise AgentError("MODEL_MISSING")
+        self.model_id = manifest["modelId"]
+        self.model_version = manifest["modelVersion"]
+        self.capabilities = {"agentVersion": "0.2.0", "localGpu": True, "protocol": 1}
+        self.process = None
+        self.local_setup = local_setup
+        self.job_object = None
+
+    def synthesize_job(self, job, output, cancelled, state):
+        stage_path = output.with_suffix(".stage")
+        request = {"modelDir": str(self.folder.resolve()), "output": str(output.resolve()),
+                   "stagePath": str(stage_path.resolve()), "text": job["textSnapshot"],
+                   "voice": job["voiceId"], "speed": job["speed"],
+                   "modelId": job["modelId"], "modelVersion": job["modelVersion"]}
+        if self.local_setup:
+            request["localSetup"] = self.local_setup
+        environment = os.environ.copy()
+        # Child inference gets neither device tokens nor cloud/DB credentials.
+        for name in list(environment):
+            if name.upper().startswith(("AWS_", "DB_", "JWT_", "LEARNABLE_API_", "TTS_API_", "OPENAI_", "TTS__APIKEY")) or name.upper() in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+                environment.pop(name)
+        environment.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONUTF8="1")
+        self.process = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, env=environment, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            if sys.platform == "win32":
+                from .windows import ProcessJob
+                self.job_object = ProcessJob(self.process)
+            self.process.stdin.write(json.dumps(request, ensure_ascii=False).encode("utf-8"))
+            self.process.stdin.close()
+            started = time.monotonic()
+            while self.process.poll() is None:
+                if cancelled():
+                    raise AgentError("LEASE_EXPIRED")
+                # Bound a hung CUDA driver even if backend keeps renewing.
+                if time.monotonic() - started > 3600:
+                    raise AgentError("INFERENCE_FAILED")
+                if stage_path.exists() and stage_path.read_text(encoding="ascii") == "GENERATING":
+                    state("GENERATING")
+                time.sleep(.1)
+            if self.process.returncode:
+                codes = {20: "GPU_UNAVAILABLE", 21: "GPU_OUT_OF_MEMORY", 22: "MODEL_VERSION_MISMATCH", 23: "MODEL_MISSING", 24: "INVALID_WAV"}
+                raise AgentError(codes.get(self.process.returncode, "INFERENCE_FAILED"))
+            if cancelled():
+                raise AgentError("LEASE_EXPIRED")
+        finally:
+            self.close()
+
+    def close(self):
+        if self.process is not None:
+            if self.process.poll() is None:
+                self.process.terminate()
+                try:
+                    self.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.process.kill()
+                    self.process.wait(timeout=5)
+            self.process = None
+        if self.job_object is not None:
+            self.job_object.close()
+            self.job_object = None
+
+
+def doctor(command):
+    result = subprocess.run([*command, "--doctor"], capture_output=True, timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode:
+        raise AgentError("GPU_UNAVAILABLE")
+    raw = json.loads(result.stdout)
+    return {name: raw[name] for name in ("gpu", "vramBytes", "torch", "cuda")}

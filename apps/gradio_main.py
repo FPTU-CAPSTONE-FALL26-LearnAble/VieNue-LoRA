@@ -1733,17 +1733,22 @@ def extract_text_from_pdf(pdf_path: str) -> str:
     """Extract all text from a PDF file using PyMuPDF (fitz)."""
     global HAS_FITZ, fitz
     if not HAS_FITZ:
-        return "⚠️ PyMuPDF chưa được cài đặt. Vui lòng chạy: pip install PyMuPDF"
+        try:
+            import importlib
+            importlib.invalidate_caches()
+            import fitz
+            HAS_FITZ = True
+        except ImportError:
+            return "⚠️ Thiếu PyMuPDF. Chạy uv sync trong thư mục dự án, sau đó khởi động lại ứng dụng."
     try:
-        doc = fitz.open(pdf_path)
         pages_text = []
-        for page_num, page in enumerate(doc):
-            text = page.get_text()
-            if text and text.strip():
-                pages_text.append(text.strip())
-        doc.close()
+        with fitz.open(pdf_path) as doc:
+            for page in doc:
+                text = page.get_text()
+                if text and text.strip():
+                    pages_text.append(text.strip())
         if not pages_text:
-            return "⚠️ Không tìm thấy văn bản trong file PDF."
+            return "⚠️ Không tìm thấy lớp văn bản trong PDF. Nếu đây là bản scan hoặc ảnh, cần OCR trước khi trích xuất."
         full_text = "\n\n".join(pages_text)
         return full_text
     except Exception as e:
