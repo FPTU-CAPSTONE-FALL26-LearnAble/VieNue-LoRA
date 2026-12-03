@@ -205,27 +205,10 @@ def main():
             self.idle_action(self.settings_dialog)
 
         def settings_dialog(self):
-            dialog = QDialog()
-            dialog.setWindowTitle("LearnAble TTS settings")
-            layout = QFormLayout(dialog)
-            fields = {}
-            for key, label in [("apiUrl", "API URL (include /api/v1)"), ("dashboardUrl", "Web dashboard URL"),
-                               ("deviceLabel", "Device label"), ("modelDir", "Verified model folder")]:
-                field = QLineEdit(self.settings.get(key, ""))
-                field.setAccessibleName(label)
-                layout.addRow(label, field)
-                fields[key] = field
-            runtime = QLineEdit((self.settings.get("runtimeCommand") or [""])[0])
-            layout.addRow("Runtime executable (optional)", runtime)
-            layout.addRow(QLabel("Use a trusted runtime executable. No Python installation is needed for packaged releases."))
-            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-            buttons.accepted.connect(dialog.accept)
-            buttons.rejected.connect(dialog.reject)
-            layout.addRow(buttons)
+            from .settings_dialog import SettingsDialog
+            dialog = SettingsDialog(self.settings)
             if dialog.exec() == QDialog.Accepted:
-                value = {key: field.text().strip() for key, field in fields.items()}
-                if runtime.text().strip():
-                    value["runtimeCommand"] = [runtime.text().strip()]
+                value = dialog.values()
                 if self.settings.get("apiUrl") and value["apiUrl"] != self.settings["apiUrl"] and self.vault.load(self.settings["apiUrl"]):
                     raise ValueError("Unpair the current server before changing the API URL")
                 save_settings(value, root)
