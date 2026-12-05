@@ -80,6 +80,7 @@ def process(api, job, adapter, stop, control=None, journal=None):
     prefix, body = f"tts-jobs/{job_id}", {"leaseToken": job["leaseToken"]}
     lease = None
     finalizing = False
+    completed = False
     started = time.monotonic()
     try:
         if job["modelId"] != adapter.model_id or job["modelVersion"] != adapter.model_version:
@@ -91,7 +92,7 @@ def process(api, job, adapter, stop, control=None, journal=None):
             journal.record(job_id, "LOADING_MODEL")
         with tempfile.TemporaryDirectory(prefix="tts-", dir=journal.root if journal else None) as folder:
             output = Path(folder) / "audio.wav"
-            control.state("LOADING_MODEL")
+            control.state("GENERATING" if getattr(adapter, "is_warm", False) is True else "LOADING_MODEL")
             if hasattr(adapter, "synthesize_job"):
                 adapter.synthesize_job(job, output, lease.cancelled, control.state)
             else:
@@ -127,6 +128,7 @@ def process(api, job, adapter, stop, control=None, journal=None):
             journal.record(job_id, "COMPLETED")
         log.info("job complete", extra={"event": "JOB_COMPLETE", "job_id": job_id,
             "durationSeconds": time.monotonic() - started, "wavBytes": wav_bytes, "audioSeconds": audio_seconds})
+        completed = True
         return True
     except Exception as error:
         code = error.code if isinstance(error, AgentError) else "INFERENCE_FAILED"
@@ -146,11 +148,19 @@ def process(api, job, adapter, stop, control=None, journal=None):
     finally:
         if lease and lease.thread.ident is not None:
             lease.close()
-        if hasattr(adapter, "close"):
+        if not completed and hasattr(adapter, "close"):
             adapter.close()
 
 
 def run(api, adapter, stop, control=None, journal=None):
+    try:
+        return _run(api, adapter, stop, control, journal)
+    finally:
+        if hasattr(adapter, "close"):
+            adapter.close()
+
+
+def _run(api, adapter, stop, control=None, journal=None):
     control = control or Control()
     delay = 2
     if journal:
