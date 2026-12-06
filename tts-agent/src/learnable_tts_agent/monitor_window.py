@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from . import monitor_model as model
 from .logs_dialog import LogsDialog
-from .theme import DESTRUCTIVE, INFO, MUTED, MUTED_FOREGROUND, PRIMARY, STYLE, SUCCESS, WARNING
+from .theme import DESTRUCTIVE, INFO, MUTED, MUTED_FOREGROUND, PRIMARY, STYLE, SUCCESS, WARNING, logo_header
 
 TONES = {"success": SUCCESS, "warning": WARNING, "destructive": DESTRUCTIVE, "info": INFO,
          "muted": (MUTED, MUTED_FOREGROUND)}
@@ -106,7 +106,7 @@ class MonitorWindow(QWidget):
         header = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(4)
-        titles.addWidget(_label("LEARNABLE · TTS AGENT", "brand"))
+        titles.addLayout(logo_header(44, tag=False))  # the header buttons sit on the right
         titles.addWidget(_label("Bảng điều khiển Local TTS", "title"))
         header.addLayout(titles, 1)
         for text, callback in (("Pair Device…", open_pair), ("Cài đặt…", open_settings)):

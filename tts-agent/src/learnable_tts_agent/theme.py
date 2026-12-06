@@ -56,3 +56,38 @@ QTableWidget {{ background: white; border: 1px solid {CARD_RING}; border-radius:
 QHeaderView::section {{ background: white; color: {MUTED_FOREGROUND}; font-weight: 600; border: none;
     border-bottom: 1px solid {INPUT}; padding: 8px; }}
 """
+
+LOGO = __import__("pathlib").Path(__file__).with_name("assets") / "learnable-logo.png"
+
+
+def logo_header(height=56, tag=True):
+    """LearnAble logo on the left and a small "TTS Agent" tag on the right, for window headers.
+
+    Falls back to the text brand when the image is missing, so a source checkout without assets still works.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QHBoxLayout, QLabel
+
+    row = QHBoxLayout()
+    row.setSpacing(12)
+    logo = QLabel()
+    logo.setObjectName("logo")
+    pixmap = QPixmap(str(LOGO))
+    if pixmap.isNull():
+        logo.setText("LEARNABLE")
+        logo.setObjectName("brand")
+    else:
+        ratio = logo.devicePixelRatioF() or 1.0
+        scaled = pixmap.scaledToHeight(round(height * ratio), Qt.SmoothTransformation)
+        scaled.setDevicePixelRatio(ratio)
+        logo.setPixmap(scaled)
+        logo.setFixedSize(round(scaled.width() / ratio), height)
+        logo.setAccessibleName("LearnAble")
+    row.addWidget(logo, 0, Qt.AlignLeft | Qt.AlignVCenter)
+    row.addStretch()
+    if tag:
+        label = QLabel("TTS AGENT")
+        label.setObjectName("brand")
+        row.addWidget(label, 0, Qt.AlignRight | Qt.AlignVCenter)
+    return row

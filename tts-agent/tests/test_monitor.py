@@ -135,6 +135,11 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(pauses_queue("NETWORK_UNAVAILABLE"))
         self.assertTrue(pauses_queue("INFERENCE_FAILED"))
 
+    def test_logo_asset_ships_with_the_package(self):
+        from learnable_tts_agent.theme import LOGO
+        self.assertTrue(LOGO.is_file())
+        self.assertEqual(bytes([0x89]) + b"PNG", LOGO.read_bytes()[:4])
+
     def test_exam_scenario_jobs_have_labels(self):
         self.assertEqual("Bối cảnh đề thi", model.JOB_TYPES["ExamScenario"])
         _, _, rows = model.queue_view({"status": "ok", "data": {"claimable": 1, "items": [

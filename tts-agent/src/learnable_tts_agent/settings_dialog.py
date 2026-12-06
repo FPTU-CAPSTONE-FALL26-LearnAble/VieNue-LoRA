@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
-from .theme import STYLE
+from .theme import STYLE, logo_header
 
 
 def _label(text, name, wrap=True):
@@ -33,7 +33,8 @@ class SettingsDialog(QDialog):
 
         header = QVBoxLayout()
         header.setSpacing(6)
-        header.addWidget(_label("LEARNABLE · TTS AGENT", "brand"))
+        header.addLayout(logo_header())
+        header.addSpacing(6)
         header.addWidget(_label("Cài đặt Local TTS trên máy của bạn", "title"))
         header.addWidget(_label("Kết nối ứng dụng với LearnAble và chọn gói model đã xác minh "
                                 "trước khi đăng ký thiết bị.", "description"))
