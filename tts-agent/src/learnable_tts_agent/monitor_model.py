@@ -36,7 +36,8 @@ CODE_LABELS = {
     "INVALID_WAV": "audio tạo ra không hợp lệ",
     "LEASE_EXPIRED": "job bị thu hồi hoặc hết hạn giữ",
 }
-JOB_TYPES = {"MaterialSlide": "Trang tài liệu", "Question": "Câu hỏi", "QuestionOption": "Đáp án"}
+JOB_TYPES = {"MaterialSlide": "Trang tài liệu", "Question": "Câu hỏi", "QuestionOption": "Đáp án",
+             "ExamScenario": "Bối cảnh đề thi"}
 LANGUAGES = {"vi": "Tiếng Việt", "en": "Tiếng Anh"}
 PHASES = [("LOADING_MODEL", "Nạp model"), ("GENERATING", "Tạo audio"), ("UPLOADING", "Upload"), ("COMPLETING", "Hoàn tất")]
 STAGE_LABELS = {
@@ -45,7 +46,7 @@ STAGE_LABELS = {
     "upload-url": "xin link upload", "upload": "upload audio", "complete": "báo hoàn tất",
 }
 QUEUE_STATUS = {"PENDING": "Đang chờ", "PROCESSING": "Đang xử lý", "UPLOADING": "Đang upload"}
-QUEUE_KINDS = {"page": "Trang tài liệu", "question": "Câu hỏi"}
+QUEUE_KINDS = {"page": "Trang tài liệu", "question": "Câu hỏi", "scenario": "Bối cảnh đề thi"}
 
 
 def code_text(code):

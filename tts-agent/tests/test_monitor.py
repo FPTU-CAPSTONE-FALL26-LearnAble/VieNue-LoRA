@@ -135,6 +135,12 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(pauses_queue("NETWORK_UNAVAILABLE"))
         self.assertTrue(pauses_queue("INFERENCE_FAILED"))
 
+    def test_exam_scenario_jobs_have_labels(self):
+        self.assertEqual("Bối cảnh đề thi", model.JOB_TYPES["ExamScenario"])
+        _, _, rows = model.queue_view({"status": "ok", "data": {"claimable": 1, "items": [
+            {"kind": "scenario", "status": "PENDING", "modelVersion": "v2", "count": 1, "claimable": 1}]}})
+        self.assertEqual("Bối cảnh đề thi", rows[0][0])
+
     def test_paused_state_explains_automatic_pause(self):
         label, detail, tone = model.state_text("PAUSED", "HTTP_500")
         self.assertEqual("Đã tạm dừng", label)

@@ -194,8 +194,8 @@ class MonitorWindow(QWidget):
         layout.addWidget(job)
 
         queue, queue_layout = _card("Hàng đợi Local TTS trên máy chủ")
-        queue_layout.addWidget(_label("Chỉ gồm audio trang tài liệu và câu hỏi do máy này tạo. Audio bối cảnh (Scenario) "
-                                      "và nút \"Retry on server\" do backend xử lý, không hiện ở đây.", "hint"))
+        queue_layout.addWidget(_label("Gồm audio trang tài liệu, câu hỏi và bối cảnh đề thi của tài khoản đã đăng ký máy này. "
+                                      "Bối cảnh đề thi chỉ hiện khi máy chủ đã cập nhật.", "hint"))
         self.queue_summary = _label("", "pill")
         queue_layout.addWidget(self.queue_summary)
         self.queue_table = _table(["Loại", "Trạng thái", "Phiên bản model", "Số job", "Máy này nhận được"])
