@@ -59,7 +59,13 @@ python -m PyInstaller --noconfirm packaging/runtime.spec
 ISCC.exe packaging/LearnAbleTTS.iss
 ```
 
-Or call `scripts/build_windows.ps1` with explicit `-ControllerPython`, `-RuntimePython` and `-InnoCompiler` executable paths. It installs no dependencies. Output is `dist/installer/LearnAble-TTS-Setup.exe`; the separate onedir builds are `dist/LearnAble-TTS-Agent/` and `dist/LearnAble-TTS-Runtime/`. The installer does not include model weights. Code-sign release installers with the organization's certificate; no certificate is supplied by this repository.
+Or call `scripts/build_windows.ps1` with explicit `-ControllerPython`, `-RuntimePython` and `-InnoCompiler` executable paths. It installs no dependencies. Output is `dist/installer/LearnAble-TTS-Setup.exe`; the separate onedir builds are `dist/LearnAble-TTS-Agent/` and `dist/LearnAble-TTS-Runtime/`. By default the installer does not include model weights. To ship one download for lecturers, bundle a verified model package:
+
+```powershell
+ISCC.exe /O<output dir> /DModelDir=<package folder> /DModelVersion=<modelVersion> packaging/LearnAbleTTS.iss
+```
+
+This produces `LearnAble-TTS-Setup-<modelVersion>.exe` plus a `-1.bin` data file (disk spanning, needed above 2.1 GB) that must stay next to it; zip both into one archive. The model is installed to `{app}\models\<modelVersion>` and the agent selects it on its first start after installation (once per bundled version, so a later manual rollback in Settings is kept). The lecturer only pairs the device. Code-sign release installers with the organization's certificate; no certificate is supplied by this repository.
 
 The runtime specification includes the verified base's Qwen3 model/Qwen2 tokenizer and the legacy SDK dependencies. It does not select the SDK's default v3 Turbo or a GGUF fallback. Native DLL and dynamic import behavior must be exercised in the resulting executable, not inferred from a successful source run.
 
