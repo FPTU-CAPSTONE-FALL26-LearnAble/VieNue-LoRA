@@ -135,21 +135,28 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(pauses_queue("NETWORK_UNAVAILABLE"))
         self.assertTrue(pauses_queue("INFERENCE_FAILED"))
 
+    def test_api_url_defaults_to_learnable_production(self):
+        from learnable_tts_agent.config import DEFAULT_API_URL, api_url
+        self.assertEqual("https://api.learnable.site/api/v1", DEFAULT_API_URL)
+        self.assertEqual(DEFAULT_API_URL, api_url({}))
+        self.assertEqual(DEFAULT_API_URL, api_url({"apiUrl": ""}))
+        self.assertEqual("https://staging.example/api/v1", api_url({"apiUrl": "https://staging.example/api/v1"}))
+
     def test_logo_asset_ships_with_the_package(self):
         from learnable_tts_agent.theme import LOGO
         self.assertTrue(LOGO.is_file())
         self.assertEqual(bytes([0x89]) + b"PNG", LOGO.read_bytes()[:4])
 
     def test_exam_scenario_jobs_have_labels(self):
-        self.assertEqual("Bối cảnh đề thi", model.JOB_TYPES["ExamScenario"])
+        self.assertEqual("Exam scenario", model.JOB_TYPES["ExamScenario"])
         _, _, rows = model.queue_view({"status": "ok", "data": {"claimable": 1, "items": [
             {"kind": "scenario", "status": "PENDING", "modelVersion": "v2", "count": 1, "claimable": 1}]}})
-        self.assertEqual("Bối cảnh đề thi", rows[0][0])
+        self.assertEqual("Exam scenario", rows[0][0])
 
     def test_paused_state_explains_automatic_pause(self):
         label, detail, tone = model.state_text("PAUSED", "HTTP_500")
-        self.assertEqual("Đã tạm dừng", label)
-        self.assertIn("máy chủ trả HTTP 500", detail)
+        self.assertEqual("Paused", label)
+        self.assertIn("server returned HTTP 500", detail)
 
     def test_startup_failure_codes(self):
         self.assertEqual("MODEL_MISSING", startup_failure("verify", FileNotFoundError()))
@@ -246,7 +253,7 @@ class MonitorModelTests(unittest.TestCase):
         summary, tone, rows = model.queue_view(queue)
         self.assertEqual("destructive", tone)
         self.assertIn("v1", summary)
-        self.assertEqual([["Trang tài liệu", "Đang chờ", "v1", "4", "0"]], rows)
+        self.assertEqual([["Material page", "Pending", "v1", "4", "0"]], rows)
         self.assertEqual("muted", model.queue_view({"status": "unsupported"})[1])
         self.assertEqual("success", model.queue_view({"status": "ok", "data": {"items": []}})[1])
 
@@ -255,7 +262,7 @@ class MonitorModelTests(unittest.TestCase):
         loading = model.job_view({"jobType": "Question", "language": "en", "chars": 1524, "phase": "LOADING_MODEL",
                                   "startedAt": now - 65, "phaseStartedAt": now - 65}, now)
         self.assertEqual((0, None, "01:05"), (loading["phaseIndex"], loading["bar"], loading["elapsed"]))
-        self.assertEqual("Câu hỏi · Tiếng Anh · 1.524 ký tự", loading["title"])
+        self.assertEqual("Question · English · 1,524 characters", loading["title"])
         generating = model.job_view({"phase": "GENERATING", "done": 2, "total": 6, "startedAt": now, "phaseStartedAt": now}, now)
         self.assertEqual((1, (2, 6)), (generating["phaseIndex"], generating["bar"]))
         self.assertIsNone(model.job_view(None, now))
@@ -265,12 +272,12 @@ class MonitorModelTests(unittest.TestCase):
         self.assertEqual("destructive", model.expiry_text("2026-12-06T06:59:00+00:00", now)[1])
         self.assertEqual("warning", model.expiry_text("2026-12-06T07:20:00+00:00", now)[1])
         self.assertEqual("muted", model.expiry_text("2026-12-06T14:38:41+00:00", now)[1])
-        self.assertIn("7 giờ 38 phút", model.expiry_text("2026-12-06T14:38:41+00:00", now)[0])
+        self.assertIn("7 h 38 min", model.expiry_text("2026-12-06T14:38:41+00:00", now)[0])
         self.assertEqual("warning", model.expiry_text(None)[1])
 
     def test_code_text(self):
-        self.assertEqual("máy chủ trả HTTP 409", model.code_text("HTTP_409"))
-        self.assertEqual("GPU hết bộ nhớ", model.code_text("GPU_OUT_OF_MEMORY"))
+        self.assertEqual("server returned HTTP 409", model.code_text("HTTP_409"))
+        self.assertEqual("GPU out of memory", model.code_text("GPU_OUT_OF_MEMORY"))
 
 
 @unittest.skipUnless(sys.platform == "win32" and importlib.util.find_spec("PySide6"), "Qt/Windows required")
@@ -290,8 +297,8 @@ class MonitorWindowTests(unittest.TestCase):
                 window.show_tab(0)
                 self.assertEqual((0, 12, 3), (window.bar.minimum(), window.bar.maximum(), window.bar.value()))
                 self.assertTrue(window.job_box.isVisibleTo(window))
-                self.assertIn("chưa hỗ trợ", window.queue_summary.text())
-                self.assertEqual("Đang tạo audio", window.state_pill.text())
+                self.assertIn("does not support", window.queue_summary.text())
+                self.assertEqual("Generating audio", window.state_pill.text())
                 window.timer.stop()
                 window.logs.timer.stop()
                 window.close()

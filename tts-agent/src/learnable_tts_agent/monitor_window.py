@@ -95,7 +95,7 @@ class MonitorWindow(QWidget):
         super().__init__(None, Qt.Window)
         self.monitor, self.status_info = monitor, status_info
         self.setObjectName("window")
-        self.setWindowTitle("LearnAble TTS Agent · Bảng điều khiển")
+        self.setWindowTitle("LearnAble TTS Agent · Monitor")
         self.setMinimumSize(820, 640)
         self.resize(940, 760)
         self.setStyleSheet(STYLE + EXTRA_STYLE)
@@ -107,9 +107,9 @@ class MonitorWindow(QWidget):
         titles = QVBoxLayout()
         titles.setSpacing(4)
         titles.addLayout(logo_header(44, tag=False))  # the header buttons sit on the right
-        titles.addWidget(_label("Bảng điều khiển Local TTS", "title"))
+        titles.addWidget(_label("Local TTS monitor", "title"))
         header.addLayout(titles, 1)
-        for text, callback in (("Pair Device…", open_pair), ("Cài đặt…", open_settings)):
+        for text, callback in (("Pair Device…", open_pair), ("Settings…", open_settings)):
             if callback:
                 button = QPushButton(text)
                 button.clicked.connect(callback)
@@ -118,9 +118,9 @@ class MonitorWindow(QWidget):
 
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs, 1)
-        self.tabs.addTab(self._monitor_tab(), "Theo dõi")
+        self.tabs.addTab(self._monitor_tab(), "Status")
         self.logs = LogsDialog(log_folder, open_folder, embedded=True)
-        self.tabs.addTab(self.logs, "Nhật ký")
+        self.tabs.addTab(self.logs, "Logs")
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -137,7 +137,7 @@ class MonitorWindow(QWidget):
         layout.setContentsMargins(0, 16, 6, 8)
         layout.setSpacing(16)
 
-        status, status_layout = _card("Trạng thái agent")
+        status, status_layout = _card("Agent status")
         row = QHBoxLayout()
         self.state_pill = _label("", "pill", wrap=False)
         self.state_detail = _label("", "hint")
@@ -148,8 +148,8 @@ class MonitorWindow(QWidget):
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(6)
         self.facts = {}
-        for index, (key, title) in enumerate([("device", "Máy"), ("model", "Model"), ("contact", "Liên lạc máy chủ"),
-                                              ("expiry", "Token thiết bị"), ("problem", "Lỗi gần nhất")]):
+        for index, (key, title) in enumerate([("device", "Device"), ("model", "Model"), ("contact", "Last server contact"),
+                                              ("expiry", "Device token"), ("problem", "Last error")]):
             grid.addWidget(_label(title, "hint", wrap=False), index, 0)
             value = _label("", "value")
             grid.addWidget(value, index, 1)
@@ -158,8 +158,8 @@ class MonitorWindow(QWidget):
         status_layout.addLayout(grid)
         layout.addWidget(status)
 
-        job, job_layout = _card("Job đang chạy")
-        self.job_empty = _label("Không có job nào đang chạy. Khi giảng viên tạo audio, agent nhận job trong vài giây.", "hint")
+        job, job_layout = _card("Current job")
+        self.job_empty = _label("No job is running. When a lecturer requests audio, the agent picks it up within seconds.", "hint")
         job_layout.addWidget(self.job_empty)
         self.job_box = QWidget()
         box = QVBoxLayout(self.job_box)
@@ -193,19 +193,19 @@ class MonitorWindow(QWidget):
         job_layout.addWidget(self.job_box)
         layout.addWidget(job)
 
-        queue, queue_layout = _card("Hàng đợi Local TTS trên máy chủ")
-        queue_layout.addWidget(_label("Gồm audio trang tài liệu, câu hỏi và bối cảnh đề thi của tài khoản đã đăng ký máy này. "
-                                      "Bối cảnh đề thi chỉ hiện khi máy chủ đã cập nhật.", "hint"))
+        queue, queue_layout = _card("Local TTS queue on the server")
+        queue_layout.addWidget(_label("Material pages, questions and exam scenarios of the account this device is paired with. "
+                                      "Exam scenarios appear once the server is updated.", "hint"))
         self.queue_summary = _label("", "pill")
         queue_layout.addWidget(self.queue_summary)
-        self.queue_table = _table(["Loại", "Trạng thái", "Phiên bản model", "Số job", "Máy này nhận được"])
+        self.queue_table = _table(["Type", "Status", "Model version", "Jobs", "Claimable here"])
         queue_layout.addWidget(self.queue_table)
         layout.addWidget(queue)
 
-        history, history_layout = _card("Job gần đây (phiên này)")
-        self.history_empty = _label("Chưa có job nào hoàn tất từ lúc mở ứng dụng.", "hint")
+        history, history_layout = _card("Recent jobs (this session)")
+        self.history_empty = _label("No job has finished since the app started.", "hint")
         history_layout.addWidget(self.history_empty)
-        self.history_table = _table(["Xong lúc", "Loại", "Ký tự", "Kết quả", "Audio", "Thời gian xử lý"])
+        self.history_table = _table(["Finished", "Type", "Characters", "Result", "Audio", "Processing time"])
         history_layout.addWidget(self.history_table)
         layout.addWidget(history)
         layout.addStretch()
@@ -230,12 +230,12 @@ class MonitorWindow(QWidget):
         info = self.status_info() if self.status_info else {}
         label, explanation, tone = model.state_text(info.get("state", ""), info.get("code", ""))
         if info.get("paused") and info.get("state") not in ("PAUSED", "PAUSING"):
-            explanation = (explanation + " · " if explanation else "") + "hàng đợi đang tạm dừng"
+            explanation = (explanation + " · " if explanation else "") + "queue paused"
         self.state_pill.setText(label)
         _tone(self.state_pill, tone)
         self.state_detail.setText(explanation)
-        self.facts["device"].setText(info.get("device") or "Chưa đặt tên")
-        self.facts["model"].setText(info.get("model") or "Chưa chọn")
+        self.facts["device"].setText(info.get("device") or "Not named")
+        self.facts["model"].setText(info.get("model") or "Not selected")
         self.facts["contact"].setText(model.ago(snap["contact"], now))
         expiry, expiry_tone = model.expiry_text(snap["credentialExpires"])
         self.facts["expiry"].setText(expiry)
@@ -257,7 +257,7 @@ class MonitorWindow(QWidget):
                 self.bar.setRange(0, job["bar"][1])
                 self.bar.setValue(job["bar"][0])
             self.job_step.setText(job["step"])
-            self.job_time.setText(f"Bước này {job['phaseElapsed']} · tổng {job['elapsed']}")
+            self.job_time.setText(f"This step {job['phaseElapsed']} · total {job['elapsed']}")
 
         summary, queue_tone, rows = model.queue_view(snap["queue"])
         self.queue_summary.setText(summary)

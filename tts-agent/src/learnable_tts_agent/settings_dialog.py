@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
+from .config import DEFAULT_API_URL
 from .theme import STYLE, logo_header
 
 
@@ -21,7 +22,10 @@ class SettingsDialog(QDialog):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self._settings = dict(settings)
-        self.setWindowTitle("LearnAble TTS Agent · Cài đặt")
+        self._settings.setdefault("apiUrl", DEFAULT_API_URL)
+        if not self._settings["apiUrl"]:
+            self._settings["apiUrl"] = DEFAULT_API_URL
+        self.setWindowTitle("LearnAble TTS Agent · Settings")
         self.setMinimumWidth(600)
         self.resize(640, 640)
         self.setStyleSheet(STYLE)
@@ -35,9 +39,9 @@ class SettingsDialog(QDialog):
         header.setSpacing(6)
         header.addLayout(logo_header())
         header.addSpacing(6)
-        header.addWidget(_label("Cài đặt Local TTS trên máy của bạn", "title"))
-        header.addWidget(_label("Kết nối ứng dụng với LearnAble và chọn gói model đã xác minh "
-                                "trước khi đăng ký thiết bị.", "description"))
+        header.addWidget(_label("Local TTS on this computer", "title"))
+        header.addWidget(_label("Name this device and choose the verified model package "
+                                "before you pair it with LearnAble.", "description"))
         layout.addLayout(header)
 
         card = QFrame()
@@ -45,13 +49,11 @@ class SettingsDialog(QDialog):
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(24, 20, 24, 22)
         card_layout.setSpacing(14)
-        card_layout.addWidget(_label("Thiết bị & model", "cardTitle"))
-        card_layout.addLayout(self._field("deviceLabel", "Tên máy", "Ví dụ: Laptop giảng viên"))
-        card_layout.addLayout(self._field("apiUrl", "API URL", "https://api.learnable.site/api/v1",
-                                          "Ứng dụng và trang web phải dùng cùng một Backend."))
-        card_layout.addLayout(self._field("modelDir", "Thư mục model đã xác minh", "Chọn gói model đã cài đặt",
-                                          "Chọn thư mục model có manifest.json và manifest.sha256.",
-                                          browse=("Chọn thư mục…", self.browse_model)))
+        card_layout.addWidget(_label("Device & model", "cardTitle"))
+        card_layout.addLayout(self._field("deviceLabel", "Device name", "For example: Lecturer laptop"))
+        card_layout.addLayout(self._field("modelDir", "Verified model folder", "Choose the installed model package",
+                                          "Pick the model folder that contains manifest.json and manifest.sha256.",
+                                          browse=("Browse…", self.browse_model)))
         layout.addWidget(card)
 
         panel = QFrame()
@@ -59,27 +61,30 @@ class SettingsDialog(QDialog):
         panel_layout = QVBoxLayout(panel)
         panel_layout.setContentsMargins(16, 14, 16, 14)
         panel_layout.setSpacing(4)
-        panel_layout.addWidget(_label("Sau khi lưu", "panelTitle"))
-        panel_layout.addWidget(_label("Mở menu ở khay hệ thống (dấu ^ cạnh đồng hồ), chọn Pair Device và dán "
-                                      "Agent ID, token, hạn dùng từ trang Đăng ký máy trên web.", "hint"))
+        panel_layout.addWidget(_label("After saving", "panelTitle"))
+        panel_layout.addWidget(_label("Open the tray menu (the ^ arrow next to the clock), choose Pair Device and paste the "
+                                      "device token, Agent ID and expiry from the device registration page on the web.", "hint"))
         layout.addWidget(panel)
 
-        self.toggle = QPushButton("›  Cài đặt nâng cao")
+        self.toggle = QPushButton("›  Advanced settings")
         self.toggle.setObjectName("advancedToggle")
         self.toggle.setCheckable(True)
         self.toggle.setCursor(Qt.PointingHandCursor)
-        self.toggle.setAccessibleName("Hiện hoặc ẩn cài đặt nâng cao")
+        self.toggle.setAccessibleName("Show or hide advanced settings")
         layout.addWidget(self.toggle)
 
         self.advanced = QWidget()
         advanced_layout = QVBoxLayout(self.advanced)
         advanced_layout.setContentsMargins(0, 0, 0, 0)
         advanced_layout.setSpacing(14)
+        advanced_layout.addLayout(self._field("apiUrl", "Server API URL", DEFAULT_API_URL,
+                                              "LearnAble production by default. Change it only for a test server; "
+                                              "the agent and the web app must use the same backend."))
         advanced_layout.addLayout(self._field("dashboardUrl", "Web dashboard URL", "https://www.learnable.site",
-                                              "Có thể để trống khi thử trên localhost."))
+                                              "Optional; leave blank when testing on localhost."))
         self.runtime = QLineEdit((settings.get("runtimeCommand") or [""])[0])
-        advanced_layout.addLayout(self._field(None, "Runtime", "Tự động dùng runtime đi kèm ứng dụng",
-                                              browse=("Chọn file…", self.browse_runtime), widget=self.runtime))
+        advanced_layout.addLayout(self._field(None, "Runtime", "Uses the runtime bundled with the app",
+                                              browse=("Browse…", self.browse_runtime), widget=self.runtime))
         self.advanced.hide()
         self.toggle.toggled.connect(self.show_advanced)
         layout.addWidget(self.advanced)
@@ -91,9 +96,9 @@ class SettingsDialog(QDialog):
         layout.addWidget(divider)
         footer = QHBoxLayout()
         footer.addStretch()
-        cancel = QPushButton("Hủy")
+        cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
-        save = QPushButton("Lưu cài đặt")
+        save = QPushButton("Save settings")
         save.setObjectName("primary")
         save.setDefault(True)
         save.clicked.connect(self.accept)
@@ -128,22 +133,23 @@ class SettingsDialog(QDialog):
 
     def show_advanced(self, visible):
         self.advanced.setVisible(visible)
-        self.toggle.setText(("⌄" if visible else "›") + "  Cài đặt nâng cao")
+        self.toggle.setText(("⌄" if visible else "›") + "  Advanced settings")
         self.adjustSize()
 
     def browse_model(self):
-        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục model", self.fields["modelDir"].text())
+        folder = QFileDialog.getExistingDirectory(self, "Choose model folder", self.fields["modelDir"].text())
         if folder:
             self.fields["modelDir"].setText(folder)
 
     def browse_runtime(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Chọn runtime tin cậy", self.runtime.text(), "Ứng dụng (*.exe)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose trusted runtime", self.runtime.text(), "Applications (*.exe)")
         if path:
             self.runtime.setText(path)
 
     def values(self):
         value = dict(self._settings)
         value.update({key: field.text().strip() for key, field in self.fields.items()})
+        value["apiUrl"] = value.get("apiUrl") or DEFAULT_API_URL
         runtime = self.runtime.text().strip()
         previous = self._settings.get("runtimeCommand") or []
         if runtime:

@@ -9,7 +9,7 @@ import threading
 import time
 import webbrowser
 from .api_client import ApiClient
-from .config import adopt_bundled_model, data_root, read_settings, save_settings, https_url
+from .config import adopt_bundled_model, api_url, data_root, read_settings, save_settings, https_url
 from .credentials import Credentials
 from .errors import AgentError, http_failure
 from .job_worker import run
@@ -104,7 +104,7 @@ def main():
             self.detail = self.menu.addAction("")
             self.detail.setEnabled(False)
             self.menu.addSeparator()
-            actions = [("Bảng điều khiển", self.open_monitor), ("Open Dashboard", self.dashboard), ("Settings", self.configure),
+            actions = [("Monitor", self.open_monitor), ("Open Dashboard", self.dashboard), ("Settings", self.configure),
                 ("Pair Device", self.pair), ("Pause / Resume", self.pause),
                 ("Check GPU", self.gpu), ("View Logs", self.logs),
                 ("Check for Updates / Install Package", self.install), ("Unpair Device", self.unpair),
@@ -155,10 +155,7 @@ def main():
         def start(self):
             if self.busy or self.exiting or (self.thread and self.thread.is_alive()):
                 return
-            base = self.settings.get("apiUrl", "")
-            if not base:
-                self.state("PAIRING_REQUIRED")
-                return
+            base = api_url(self.settings)
             try:
                 credential = self.vault.load(base)
             except Exception:
@@ -247,8 +244,8 @@ def main():
             if (self.offline_since and not self.offline_noticed and
                     time.monotonic() - self.offline_since > OFFLINE_NOTICE_SECONDS):
                 self.offline_noticed = True
-                self.notice("Mất kết nối tới máy chủ LearnAble hơn 30 giây. Agent vẫn tự thử lại; "
-                            "mở Bảng điều khiển để xem chi tiết.")
+                self.notice("Lost connection to the LearnAble server for over 30 seconds. The agent keeps retrying; "
+                            "open Monitor for details.")
             expires = self.monitor.snapshot()["credentialExpires"]
             if expires and expires != self.expiry_noticed:
                 try:
@@ -257,8 +254,8 @@ def main():
                     return
                 if 0 < left <= EXPIRY_WARNING_SECONDS:
                     self.expiry_noticed = expires
-                    self.notice(f"Token thiết bị hết hạn sau {int(left // 60) + 1} phút. "
-                                "Đăng ký máy lại trên web và dùng Pair Device để tiếp tục nhận job.")
+                    self.notice(f"The device token expires in {int(left // 60) + 1} minutes. "
+                                "Register this device again on the web and use Pair Device to keep receiving jobs.")
 
         def open_monitor(self, tab=0):
             # Read-only window: safe while a job runs, so it bypasses idle_action.
@@ -308,7 +305,7 @@ def main():
             dialog = SettingsDialog(self.settings)
             if dialog.exec() == QDialog.Accepted:
                 value = dialog.values()
-                if self.settings.get("apiUrl") and value["apiUrl"] != self.settings["apiUrl"] and self.vault.load(self.settings["apiUrl"]):
+                if api_url(value) != api_url(self.settings) and self.vault.load(api_url(self.settings)):
                     raise ValueError("Unpair the current server before changing the API URL")
                 save_settings(value, root)
                 self.settings = value
@@ -318,10 +315,7 @@ def main():
             self.idle_action(self.pair_dialog)
 
         def pair_dialog(self):
-            base = self.settings.get("apiUrl")
-            if not base:
-                self.notice("Set the HTTPS API URL first.")
-                return
+            base = api_url(self.settings)
             # A credential the server has rejected (or that expired) may be replaced in place;
             # a working one must be unpaired first so it is revoked on the server.
             if self.vault.load(base) and self.current_state != "PAIRING_REQUIRED":
@@ -329,7 +323,7 @@ def main():
                 self.start()
                 return
             dialog = QDialog()
-            dialog.setWindowTitle("Pair device — controlled PoC")
+            dialog.setWindowTitle("LearnAble TTS Agent · Pair Device")
             form = QFormLayout(dialog)
             form.addRow(QLabel("Register this device on the lecturer web page, then enter its one-time returned details.\nCredentials expire after eight hours. No lecturer password or JWT is stored here."))
             token, agent, expiry = QLineEdit(), QLineEdit(), QLineEdit()
@@ -416,7 +410,7 @@ def main():
             self.idle_action(self.do_unpair)
 
         def do_unpair(self):
-            base = self.settings.get("apiUrl")
+            base = api_url(self.settings)
             credential = self.vault.load(base) if base else None
             if not credential:
                 self.state("PAIRING_REQUIRED")

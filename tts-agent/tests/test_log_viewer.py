@@ -25,10 +25,10 @@ class LogReaderTests(unittest.TestCase):
             close_logging()
             entries = log_reader.read_entries(Path(tmp) / "logs" / "agent.log")
         self.assertEqual(["JOB_COMPLETE", "CONNECTION_FAILED"], [e["event"] for e in entries])
-        self.assertEqual("Hoàn tất job", entries[0]["eventLabel"])
+        self.assertEqual("Job complete", entries[0]["eventLabel"])
         self.assertEqual(JOB, entries[0]["jobId"])
-        self.assertEqual("audio 8.2 s · xử lý 12.5 s · 400 KB", entries[0]["details"])
-        self.assertEqual(("WARNING", "Cảnh báo", "Mất kết nối máy chủ"),
+        self.assertEqual("audio 8.2 s · took 12.5 s · 400 KB", entries[0]["details"])
+        self.assertEqual(("WARNING", "Warning", "Server unreachable"),
                          (entries[1]["level"], entries[1]["levelLabel"], entries[1]["eventLabel"]))
 
     def test_limit_garbage_and_missing_file(self):
@@ -75,7 +75,7 @@ class LogsDialogTests(unittest.TestCase):
                 self.assertEqual(2, dialog.table.rowCount())
                 dialog.level_box.setCurrentIndex(1)
                 self.assertEqual(1, dialog.table.rowCount())
-                self.assertEqual("Mất kết nối máy chủ", dialog.table.item(0, 2).text().strip())
+                self.assertEqual("Server unreachable", dialog.table.item(0, 2).text().strip())
                 dialog.timer.stop()
                 dialog.close()
             app.processEvents()

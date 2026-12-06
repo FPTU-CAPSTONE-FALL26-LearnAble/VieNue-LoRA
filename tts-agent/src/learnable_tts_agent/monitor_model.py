@@ -2,56 +2,56 @@
 from datetime import datetime, timezone
 
 STATE_LABELS = {
-    "STARTING": ("Đang khởi động", "info"),
-    "PAIRING_REQUIRED": ("Cần đăng ký thiết bị", "warning"),
-    "MODEL_SETUP_REQUIRED": ("Cần chọn model", "warning"),
-    "IDLE": ("Sẵn sàng · chờ job", "success"),
-    "CLAIMING": ("Sẵn sàng · đang hỏi job", "success"),
-    "LOADING_MODEL": ("Đang nạp model", "info"),
-    "GENERATING": ("Đang tạo audio", "info"),
-    "UPLOADING": ("Đang upload audio", "info"),
-    "COMPLETING": ("Đang báo hoàn tất", "info"),
-    "PAUSING": ("Đang tạm dừng", "warning"),
-    "PAUSED": ("Đã tạm dừng", "warning"),
-    "OFFLINE": ("Mất kết nối máy chủ", "warning"),
-    "ERROR": ("Lỗi", "destructive"),
-    "UPDATING": ("Đang cài gói", "info"),
+    "STARTING": ("Starting", "info"),
+    "PAIRING_REQUIRED": ("Pairing required", "warning"),
+    "MODEL_SETUP_REQUIRED": ("Model setup required", "warning"),
+    "IDLE": ("Ready · waiting for jobs", "success"),
+    "CLAIMING": ("Ready · checking for jobs", "success"),
+    "LOADING_MODEL": ("Loading model", "info"),
+    "GENERATING": ("Generating audio", "info"),
+    "UPLOADING": ("Uploading audio", "info"),
+    "COMPLETING": ("Completing", "info"),
+    "PAUSING": ("Pausing", "warning"),
+    "PAUSED": ("Paused", "warning"),
+    "OFFLINE": ("Server unreachable", "warning"),
+    "ERROR": ("Error", "destructive"),
+    "UPDATING": ("Installing package", "info"),
 }
 CODE_LABELS = {
-    "VERIFYING_MODEL": "đang kiểm tra checksum model",
-    "CHECKING_GPU": "đang kiểm tra GPU",
-    "AUTH_EXPIRED": "máy chủ từ chối token (bị thu hồi, đổi mật khẩu hoặc hết hạn)",
-    "CREDENTIAL_EXPIRED": "token thiết bị đã hết hạn 8 giờ",
-    "DEVICE_UNPAIRED": "chưa có token thiết bị",
-    "NETWORK_UNAVAILABLE": "không kết nối được máy chủ",
-    "SERVER_ERROR": "máy chủ lỗi hoặc đang khởi động lại",
-    "REQUEST_REJECTED": "máy chủ từ chối yêu cầu",
-    "MODEL_MISSING": "không tìm thấy model hoặc runtime",
-    "MODEL_INVALID": "model không qua kiểm tra checksum",
-    "MODEL_VERSION_MISMATCH": "phiên bản model không khớp job",
-    "GPU_UNAVAILABLE": "không dùng được GPU NVIDIA",
-    "GPU_OUT_OF_MEMORY": "GPU hết bộ nhớ",
-    "GPU_CHECK_FAILED": "kiểm tra GPU lỗi",
-    "INFERENCE_FAILED": "tạo audio lỗi",
-    "INVALID_WAV": "audio tạo ra không hợp lệ",
-    "LEASE_EXPIRED": "job bị thu hồi hoặc hết hạn giữ",
+    "VERIFYING_MODEL": "verifying model checksums",
+    "CHECKING_GPU": "checking the GPU",
+    "AUTH_EXPIRED": "server rejected the token (revoked, password changed or expired)",
+    "CREDENTIAL_EXPIRED": "device token expired (8-hour limit)",
+    "DEVICE_UNPAIRED": "no device token",
+    "NETWORK_UNAVAILABLE": "cannot reach the server",
+    "SERVER_ERROR": "server error or restarting",
+    "REQUEST_REJECTED": "server rejected the request",
+    "MODEL_MISSING": "model or runtime not found",
+    "MODEL_INVALID": "model failed checksum verification",
+    "MODEL_VERSION_MISMATCH": "model version does not match the job",
+    "GPU_UNAVAILABLE": "NVIDIA GPU unavailable",
+    "GPU_OUT_OF_MEMORY": "GPU out of memory",
+    "GPU_CHECK_FAILED": "GPU check failed",
+    "INFERENCE_FAILED": "audio generation failed",
+    "INVALID_WAV": "generated audio is invalid",
+    "LEASE_EXPIRED": "job lease expired or was revoked",
 }
-JOB_TYPES = {"MaterialSlide": "Trang tài liệu", "Question": "Câu hỏi", "QuestionOption": "Đáp án",
-             "ExamScenario": "Bối cảnh đề thi"}
-LANGUAGES = {"vi": "Tiếng Việt", "en": "Tiếng Anh"}
-PHASES = [("LOADING_MODEL", "Nạp model"), ("GENERATING", "Tạo audio"), ("UPLOADING", "Upload"), ("COMPLETING", "Hoàn tất")]
+JOB_TYPES = {"MaterialSlide": "Material page", "Question": "Question", "QuestionOption": "Answer option",
+             "ExamScenario": "Exam scenario"}
+LANGUAGES = {"vi": "Vietnamese", "en": "English"}
+PHASES = [("LOADING_MODEL", "Load model"), ("GENERATING", "Generate"), ("UPLOADING", "Upload"), ("COMPLETING", "Complete")]
 STAGE_LABELS = {
-    "startup": "khởi động", "verify": "kiểm tra model", "doctor": "kiểm tra GPU", "heartbeat": "heartbeat",
-    "claim": "nhận job", "queue": "đọc hàng đợi", "lease": "gia hạn job", "generate": "tạo audio",
-    "upload-url": "xin link upload", "upload": "upload audio", "complete": "báo hoàn tất",
+    "startup": "startup", "verify": "model check", "doctor": "GPU check", "heartbeat": "heartbeat",
+    "claim": "claim job", "queue": "read queue", "lease": "renew lease", "generate": "generate audio",
+    "upload-url": "get upload link", "upload": "upload audio", "complete": "complete job",
 }
-QUEUE_STATUS = {"PENDING": "Đang chờ", "PROCESSING": "Đang xử lý", "UPLOADING": "Đang upload"}
-QUEUE_KINDS = {"page": "Trang tài liệu", "question": "Câu hỏi", "scenario": "Bối cảnh đề thi"}
+QUEUE_STATUS = {"PENDING": "Pending", "PROCESSING": "Processing", "UPLOADING": "Uploading"}
+QUEUE_KINDS = {"page": "Material page", "question": "Question", "scenario": "Exam scenario"}
 
 
 def code_text(code):
     if code.startswith("HTTP_") and code[5:].isdigit():
-        return f"máy chủ trả HTTP {code[5:]}"
+        return f"server returned HTTP {code[5:]}"
     return CODE_LABELS.get(code, code)
 
 
@@ -63,48 +63,48 @@ def clock(seconds):
 
 def ago(then, now):
     if then is None:
-        return "chưa có"
+        return "never"
     seconds = max(0, int(now - then))
     if seconds < 60:
-        return f"{seconds} giây trước"
+        return f"{seconds} s ago"
     if seconds < 3600:
-        return f"{seconds // 60} phút trước"
-    return f"{seconds // 3600} giờ trước"
+        return f"{seconds // 60} min ago"
+    return f"{seconds // 3600} h ago"
 
 
 def state_text(state, code):
-    label, tone = STATE_LABELS.get(state, (state or "Đang khởi động", "info"))
+    label, tone = STATE_LABELS.get(state, (state or "Starting", "info"))
     detail = code_text(code) if code else ""
     if state == "STARTING" and not code:
         detail = ""
     if state == "PAUSED" and code:
-        detail = "tự dừng sau lỗi: " + detail + ". Sửa lỗi rồi chọn Pause / Resume trong menu khay."
+        detail = "paused after an error: " + detail + ". Fix it, then choose Pause / Resume in the tray menu."
     return label, detail, tone
 
 
 def expiry_text(expires, now=None):
     """Returns (text, tone) for the device token's expiry, shown in local time."""
     if not expires:
-        return "Chưa đăng ký thiết bị", "warning"
+        return "Device not paired", "warning"
     try:
         moment = datetime.fromisoformat(expires.replace("Z", "+00:00"))
     except ValueError:
-        return "Không đọc được hạn token", "warning"
+        return "Cannot read the token expiry", "warning"
     if moment.tzinfo is None:
-        return "Không đọc được hạn token", "warning"
+        return "Cannot read the token expiry", "warning"
     now = now or datetime.now(timezone.utc)
     left = (moment - now).total_seconds()
     local = moment.astimezone().strftime("%H:%M %d/%m")
     if left <= 0:
-        return f"Đã hết hạn lúc {local}. Đăng ký máy lại trên web rồi Pair Device.", "destructive"
+        return f"Expired at {local}. Register the device again on the web, then Pair Device.", "destructive"
     hours, minutes = divmod(int(left // 60), 60)
-    remain = f"{hours} giờ {minutes} phút" if hours else f"{minutes} phút"
-    return f"Hết hạn lúc {local} (còn {remain})", "warning" if left <= 1800 else "muted"
+    remain = f"{hours} h {minutes} min" if hours else f"{minutes} min"
+    return f"Expires at {local} ({remain} left)", "warning" if left <= 1800 else "muted"
 
 
 def problem_text(problem, now):
     if not problem:
-        return "Không có"
+        return "None"
     parts = [STAGE_LABELS.get(problem.get("stage"), problem.get("stage") or "")]
     if problem.get("httpStatus"):
         parts.append(f"HTTP {problem['httpStatus']}")
@@ -121,17 +121,17 @@ def job_view(job, now):
     index = next((i for i, (key, _) in enumerate(PHASES) if key == phase), 0)
     done, total = job.get("done"), job.get("total")
     if phase == "LOADING_MODEL":
-        bar, step = None, "Lần đầu sau khi mở ứng dụng, nạp model mất khoảng 2 phút."
+        bar, step = None, "The first job after the app starts loads the model, which takes about 2 minutes."
     elif phase == "GENERATING" and total:
-        bar, step = (done, total), f"Đoạn {done}/{total} (mỗi đoạn tối đa 256 ký tự, tạo theo lô)"
+        bar, step = (done, total), f"Chunk {done}/{total} (up to 256 characters each, generated in batches)"
     elif phase == "GENERATING":
-        bar, step = None, "Đang tạo audio…"
+        bar, step = None, "Generating audio…"
     else:
         bar, step = (1, 1), dict(PHASES)[phase] + "…"
     meta = [JOB_TYPES.get(job.get("jobType"), job.get("jobType") or "Job")]
     if job.get("language"):
         meta.append(LANGUAGES.get(job["language"], job["language"]))
-    meta.append(f"{job.get('chars', 0):,} ký tự".replace(",", "."))
+    meta.append(f"{job.get('chars', 0):,} characters")
     return {"title": " · ".join(meta), "jobId": job.get("jobId", ""), "phaseIndex": index, "bar": bar, "step": step,
             "elapsed": clock(now - job.get("startedAt", now)),
             "phaseElapsed": clock(now - job.get("phaseStartedAt", now))}
@@ -141,10 +141,10 @@ def history_rows(history):
     rows = []
     for item in history:
         finished = datetime.fromtimestamp(item["finishedAt"]).strftime("%H:%M:%S")
-        result = "Hoàn tất" if item["ok"] else "Lỗi: " + code_text(item["code"])
+        result = "Done" if item["ok"] else "Error: " + code_text(item["code"])
         audio = f"{item['audioSeconds']:.1f} s" if isinstance(item.get("audioSeconds"), (int, float)) else ""
         rows.append({"cells": [finished, JOB_TYPES.get(item["jobType"], item["jobType"]),
-                               f"{item['chars']:,}".replace(",", "."), result, audio, clock(item["durationSeconds"])],
+                               f"{item['chars']:,}", result, audio, clock(item["durationSeconds"])],
                      "ok": item["ok"], "jobId": item["jobId"]})
     return rows
 
@@ -152,13 +152,13 @@ def history_rows(history):
 def queue_view(queue):
     """Summary line, tone and table rows for the server queue card."""
     if queue is None:
-        return "Chưa đọc hàng đợi. Agent đọc lại mỗi 30 giây khi đang chờ job.", "muted", []
+        return "Queue not read yet. The agent reads it every 30 seconds while idle.", "muted", []
     if queue.get("status") == "unsupported":
-        return ("Máy chủ chưa hỗ trợ xem hàng đợi (cần cập nhật backend). "
-                "Job vẫn được nhận bình thường."), "muted", []
+        return ("The server does not support the queue view yet (backend update needed). "
+                "Jobs are still claimed normally."), "muted", []
     if queue.get("status") != "ok":
         status = queue.get("httpStatus")
-        return "Không đọc được hàng đợi" + (f" (HTTP {status})" if status else "") + ". Sẽ thử lại sau.", "warning", []
+        return "Cannot read the queue" + (f" (HTTP {status})" if status else "") + ". Will retry.", "warning", []
     data = queue.get("data") or {}
     items = [i for i in data.get("items", []) if isinstance(i, dict)]
     rows = [[QUEUE_KINDS.get(i.get("kind"), i.get("kind", "")), QUEUE_STATUS.get(i.get("status"), i.get("status", "")),
@@ -167,11 +167,11 @@ def queue_view(queue):
     claimable = int(data.get("claimable", sum(int(i.get("claimable", 0)) for i in items)))
     device, server = data.get("deviceModelVersion"), data.get("serverModelVersion")
     if not pending:
-        return "Không có job nào đang chờ cho tài khoản này.", "success", rows
+        return "No pending jobs for this account.", "success", rows
     if claimable:
-        return f"{pending} job đang chờ, máy này nhận được {claimable}.", "success", rows
+        return f"{pending} pending job(s); this device can claim {claimable}.", "success", rows
     reason = ""
     if device and server and device != server:
-        reason = f" Máy chủ tạo job cho {server}, máy này chạy {device}."
-    return (f"{pending} job đang chờ nhưng máy này không nhận được job nào.{reason} "
-            "Kiểm tra phiên bản model hoặc tạo lại audio."), "destructive", rows
+        reason = f" The server queues jobs for {server}; this device runs {device}."
+    return (f"{pending} pending job(s), but this device cannot claim any.{reason} "
+            "Check the model version or regenerate the audio."), "destructive", rows

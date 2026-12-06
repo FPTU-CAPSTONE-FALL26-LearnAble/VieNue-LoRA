@@ -21,6 +21,14 @@ def cache_root():
     return data_root() / "models"
 
 
+DEFAULT_API_URL = "https://api.learnable.site/api/v1"
+
+
+def api_url(settings):
+    """The configured backend, or the LearnAble production API when none is set."""
+    return (settings or {}).get("apiUrl") or DEFAULT_API_URL
+
+
 def data_root():
     return Path(os.environ.get("LEARNABLE_TTS_HOME", str(
         Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LearnAbleTTS")))

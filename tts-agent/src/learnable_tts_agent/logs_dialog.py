@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from .log_reader import log_files, read_entries
 from .theme import DESTRUCTIVE, MUTED_FOREGROUND, STYLE, SUCCESS, WARNING
 
-FILTERS = [("Tất cả", None), ("Cảnh báo và lỗi", {"WARNING", "ERROR", "CRITICAL"}), ("Chỉ lỗi", {"ERROR", "CRITICAL"})]
+FILTERS = [("All", None), ("Warnings and errors", {"WARNING", "ERROR", "CRITICAL"}), ("Errors only", {"ERROR", "CRITICAL"})]
 
 
 def _label(text, name):
@@ -31,7 +31,7 @@ class LogsDialog(QDialog):
             self.setWindowFlags(Qt.Widget)  # shown as a tab of the monitor window
         self.folder = Path(folder)
         self.entries = []
-        self.setWindowTitle("LearnAble TTS Agent · Nhật ký")
+        self.setWindowTitle("LearnAble TTS Agent · Logs")
         self.setMinimumSize(760, 520)
         self.resize(900, 620)
         self.setStyleSheet(STYLE)
@@ -41,23 +41,23 @@ class LogsDialog(QDialog):
         layout.setSpacing(14)
         if not embedded:
             layout.addWidget(_label("LEARNABLE · TTS AGENT", "brand"))
-            layout.addWidget(_label("Nhật ký hoạt động", "title"))
-        layout.addWidget(_label("Sự kiện mới nhất ở trên cùng. Nhật ký không chứa token, nội dung lời đọc "
-                                "hay địa chỉ máy chủ, nên có thể gửi cho bộ phận kỹ thuật.", "description"))
+            layout.addWidget(_label("Activity log", "title"))
+        layout.addWidget(_label("Newest events first. The log holds no tokens, narration text "
+                                "or server addresses, so it is safe to send to support.", "description"))
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
         self.file_box = QComboBox()
-        self.file_box.setAccessibleName("Chọn ngày nhật ký")
+        self.file_box.setAccessibleName("Choose log day")
         self.file_box.currentIndexChanged.connect(self.refresh)
         self.level_box = QComboBox()
-        self.level_box.setAccessibleName("Lọc theo mức")
+        self.level_box.setAccessibleName("Filter by level")
         for text, _ in FILTERS:
             self.level_box.addItem(text)
         self.level_box.currentIndexChanged.connect(self.render)
-        self.auto = QCheckBox("Tự động làm mới")
+        self.auto = QCheckBox("Auto refresh")
         self.auto.setChecked(True)
-        refresh = QPushButton("Làm mới")
+        refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.reload_files)
         toolbar.addWidget(self.file_box)
         toolbar.addWidget(self.level_box)
@@ -67,7 +67,7 @@ class LogsDialog(QDialog):
         layout.addLayout(toolbar)
 
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Thời gian", "Mức", "Sự kiện", "Job", "Chi tiết"])
+        self.table.setHorizontalHeaderLabels(["Time", "Level", "Event", "Job", "Details"])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setShowGrid(False)
@@ -83,7 +83,7 @@ class LogsDialog(QDialog):
             header.setSectionResizeMode(column, mode)
         self.table.setColumnWidth(3, 120)
         layout.addWidget(self.table, 1)
-        self.empty = _label("Chưa có sự kiện nào được ghi. Nhật ký xuất hiện khi agent kết nối, chạy job hoặc gặp lỗi.", "hint")
+        self.empty = _label("No events yet. Entries appear when the agent connects, runs a job or hits an error.", "hint")
         self.empty.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.empty)
         self.status = _label("", "hint")
@@ -95,16 +95,16 @@ class LogsDialog(QDialog):
             divider.setFrameShape(QFrame.HLine)
             layout.addWidget(divider)
         footer = QHBoxLayout()
-        copy = QPushButton("Sao chép nhật ký đang hiển thị")
+        copy = QPushButton("Copy visible log")
         copy.clicked.connect(self.copy)
         footer.addWidget(copy)
         if open_folder:
-            folder_button = QPushButton("Mở thư mục nhật ký")
+            folder_button = QPushButton("Open log folder")
             folder_button.clicked.connect(lambda: open_folder(self.folder))
             footer.addWidget(folder_button)
         footer.addStretch()
         if not embedded:
-            close = QPushButton("Đóng")
+            close = QPushButton("Close")
             close.setObjectName("primary")
             close.clicked.connect(self.close)
             footer.addWidget(close)
@@ -123,9 +123,9 @@ class LogsDialog(QDialog):
         self.file_box.clear()
         for path in log_files(self.folder):
             suffix = path.name.removeprefix("agent.log").lstrip(".")
-            self.file_box.addItem("Hôm nay" if not suffix else suffix, str(path))
+            self.file_box.addItem("Today" if not suffix else suffix, str(path))
         if not self.file_box.count():
-            self.file_box.addItem("Hôm nay", str(self.folder / "agent.log"))
+            self.file_box.addItem("Today", str(self.folder / "agent.log"))
         index = self.file_box.findData(selected) if selected else 0
         self.file_box.setCurrentIndex(max(0, index))
         self.file_box.blockSignals(False)
@@ -137,7 +137,7 @@ class LogsDialog(QDialog):
             self.entries = read_entries(path) if path else []
             self.error = ""
         except OSError:
-            self.entries, self.error = [], "Không đọc được tệp nhật ký. Thử lại sau vài giây."
+            self.entries, self.error = [], "Cannot read the log file. Retrying in a few seconds."
         self.render()
 
     def visible_entries(self):
@@ -170,8 +170,8 @@ class LogsDialog(QDialog):
         self.table.setVisible(bool(rows))
         self.empty.setVisible(not rows)
         warnings = sum(e["level"] in ("WARNING", "ERROR", "CRITICAL") for e in self.entries)
-        self.status.setText(self.error or f"{len(rows)} / {len(self.entries)} sự kiện · {warnings} cảnh báo hoặc lỗi")
+        self.status.setText(self.error or f"{len(rows)} / {len(self.entries)} events · {warnings} warnings or errors")
 
     def copy(self):
         QGuiApplication.clipboard().setText("\n".join(e["raw"] for e in reversed(self.visible_entries())))
-        self.status.setText("Đã sao chép nhật ký đang hiển thị.")
+        self.status.setText("Visible log copied.")
