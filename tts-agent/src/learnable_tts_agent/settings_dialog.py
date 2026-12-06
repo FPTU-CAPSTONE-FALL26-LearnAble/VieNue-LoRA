@@ -77,11 +77,7 @@ class SettingsDialog(QDialog):
         advanced_layout = QVBoxLayout(self.advanced)
         advanced_layout.setContentsMargins(0, 0, 0, 0)
         advanced_layout.setSpacing(14)
-        advanced_layout.addLayout(self._field("apiUrl", "Server API URL", DEFAULT_API_URL,
-                                              "LearnAble production by default. Change it only for a test server; "
-                                              "the agent and the web app must use the same backend."))
-        advanced_layout.addLayout(self._field("dashboardUrl", "Web dashboard URL", "https://www.learnable.site",
-                                              "Optional; leave blank when testing on localhost."))
+        advanced_layout.addLayout(self._field("dashboardUrl", "Web dashboard URL", "https://www.learnable.site"))
         self.runtime = QLineEdit((settings.get("runtimeCommand") or [""])[0])
         advanced_layout.addLayout(self._field(None, "Runtime", "Uses the runtime bundled with the app",
                                               browse=("Browse…", self.browse_runtime), widget=self.runtime))
