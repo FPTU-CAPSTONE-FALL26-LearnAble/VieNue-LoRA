@@ -62,6 +62,16 @@ def main():
         QMessageBox.information(None, "LearnAble TTS Agent", "The agent is already running in the system tray.")
         return 1
     setup_logging(root)
+    # The packaged app has no console: keep native/Python fatal errors in a file for support.
+    crash_log = None
+    try:
+        import faulthandler
+        crash_log = open(root / "logs" / "crash.log", "a", encoding="utf-8")
+        crash_log.write(f"--- agent started {datetime.now(timezone.utc).isoformat()}" + chr(10))
+        crash_log.flush()
+        faulthandler.enable(crash_log, all_threads=True)
+    except OSError:
+        pass
 
     class Events(QObject):
         state = Signal(str, str)
@@ -454,6 +464,10 @@ def main():
             controller.thread.join(timeout=45)
         instance.close()
         close_logging()
+        if crash_log:
+            import faulthandler
+            faulthandler.disable()
+            crash_log.close()
 
 
 if __name__ == "__main__":
