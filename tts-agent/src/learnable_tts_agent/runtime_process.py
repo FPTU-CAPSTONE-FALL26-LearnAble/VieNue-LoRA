@@ -31,7 +31,7 @@ class RuntimeAdapter:
         stage_path.unlink(missing_ok=True)
         request = {"modelDir": str(self.folder.resolve()), "output": str(output.resolve()),
                    "stagePath": str(stage_path.resolve()), "resultPath": str(result_path.resolve()), "text": job["textSnapshot"],
-                   "voice": job["voiceId"], "speed": job["speed"],
+                   "voice": job["voiceId"], "speed": job["speed"], "language": job.get("language"),
                    "modelId": job["modelId"], "modelVersion": job["modelVersion"]}
         if self.local_setup:
             request["localSetup"] = self.local_setup

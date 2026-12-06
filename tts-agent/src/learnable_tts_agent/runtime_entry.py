@@ -56,7 +56,9 @@ def main():
                         adapter = from_package(folder, manifest)
                     identity = current
                 Path(request["stagePath"]).write_text("GENERATING", encoding="ascii")
-                adapter.synthesize(request["text"], request["voice"], request["speed"], Path(request["output"]))
+                # Only adapters that route voices by language take it; the V9 adapter keeps its signature.
+                extra = {"language": request.get("language")} if getattr(adapter, "accepts_language", False) is True else {}
+                adapter.synthesize(request["text"], request["voice"], request["speed"], Path(request["output"]), **extra)
                 try:
                     validate(Path(request["output"]))
                 except (ValueError, EOFError):

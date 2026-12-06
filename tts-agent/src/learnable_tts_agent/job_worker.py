@@ -97,7 +97,8 @@ def process(api, job, adapter, stop, control=None, journal=None):
                 adapter.synthesize_job(job, output, lease.cancelled, control.state)
             else:
                 control.state("GENERATING")
-                adapter.synthesize(job["textSnapshot"], job["voiceId"], job["speed"], output)
+                extra = {"language": job.get("language")} if getattr(adapter, "accepts_language", False) is True else {}
+                adapter.synthesize(job["textSnapshot"], job["voiceId"], job["speed"], output, **extra)
             audio_seconds = validate(output)
             wav_bytes = output.stat().st_size
             lease.check()

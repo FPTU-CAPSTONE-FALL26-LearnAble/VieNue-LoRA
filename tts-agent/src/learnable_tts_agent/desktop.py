@@ -5,7 +5,7 @@ import sys
 import threading
 import webbrowser
 from .api_client import ApiClient
-from .config import data_root, read_settings, save_settings, https_url
+from .config import adopt_bundled_model, data_root, read_settings, save_settings, https_url
 from .credentials import Credentials
 from .errors import AgentError, http_failure
 from .job_worker import run
@@ -62,6 +62,13 @@ def main():
                 self.settings = read_settings(root)
             except (ValueError, OSError):
                 self.settings = {}
+            try:
+                adopted = adopt_bundled_model(self.settings, Path(sys.executable).parent)
+                if adopted:
+                    save_settings(adopted, root)
+                    self.settings = adopted
+            except (ValueError, OSError):
+                pass
             self.vault = Credentials()
             self.tray = QSystemTrayIcon(app.style().standardIcon(QStyle.SP_MediaVolume), app)
             self.menu = QMenu()

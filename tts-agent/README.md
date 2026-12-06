@@ -71,6 +71,16 @@ The Inno script starts only after user sign-in and writes HKCU startup configura
 
 The existing model manifest contract uses `modelId`, `modelVersion`, `license`, `provenance`, `runtime` and `files`. Runtime fields include backbonePath, adapterPath, codecCachePath, presetVoice, voiceId, weightLicense and voiceLicense. Each file has path, size, SHA-256 and HTTPS URL. Pin base/codec revisions through the prepared snapshot/provenance and review all executable model code. `trust_remote_code` in the upstream SDK makes this review necessary even for an offline package.
 
+### VieNeu-TTS-v2 package (bilingual, no LoRA)
+
+`scripts/prepare_package_v2.py` builds a v2 package from local caches: v2 backbone pinned to `b62b1cb` (GGUF excluded), codec and semantic-encoder caches, `voices/learnable_voices.json` and `NOTICE.txt`. Arguments: `--reference-voices` (the V9 `best_adapter/voices.json`; its Ngọc Huyền reference is checked), a new `--output`, `--model-version`, `--base-url` (only used for URL installs), optional `--batch-size` (default 8). The manifest sets `runtime.engine = vieneu-v2`; packages without that field keep loading the V9 adapter unchanged.
+
+- Voices: `learnable_vi` (language `vi`, also mixed text) and `learnable_en` (language `en`) both use the Ngọc Huyền reference. A job whose `language` does not match its voice is rejected.
+- Text is split at sentence boundaries, normalised (numbers, %, dates, units) and generated in batches; a CUDA out-of-memory error halves the batch and retries down to 1.
+- Backend: set `LOCAL_TTS_MODEL_VERSION` to the package `modelVersion`, and add an `en` question voice (`learnable_en`, same model/version), at the same time the package is installed. Otherwise the agent connects but receives no jobs.
+
+Hand-over without GitHub or S3: zip the package folder, share it through a restricted link (the voice reference is CC BY-NC 4.0; attribution is in `NOTICE.txt`), and send the printed manifest SHA-256 separately. The lecturer unzips it, chooses the folder in Settings → model folder, and compares the SHA-256 with `manifest.sha256` before starting. The agent verifies every file against the manifest before loading. Keep the previous V9 folder for rollback.
+
 `scripts/prepare_runtime_package.py` manifests a reviewed runtime onedir build for independent distribution. Its arguments are `--source`, a new `--output`, `--version`, `--base-url` and `--license`. Runtime manifests identify `modelId=learnable-tts-runtime` and the verified `entrypoint`. No script uploads packages or alters S3 policy. Review weight/voice redistribution rights before publishing a model package.
 
 ## Developer commands
