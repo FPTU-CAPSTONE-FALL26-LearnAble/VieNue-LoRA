@@ -81,7 +81,10 @@ def process(api, job, adapter, stop, control=None, journal=None):
     lease = None
     finalizing = False
     completed = False
+    stage = "lease"
+    audio_seconds = None
     started = time.monotonic()
+    control.monitor.job_started(job)
     try:
         if job["modelId"] != adapter.model_id or job["modelVersion"] != adapter.model_version:
             raise AgentError("MODEL_VERSION_MISMATCH")
@@ -90,14 +93,17 @@ def process(api, job, adapter, stop, control=None, journal=None):
         lease.renew()
         if journal:
             journal.record(job_id, "LOADING_MODEL")
+        stage = "generate"
         with tempfile.TemporaryDirectory(prefix="tts-", dir=journal.root if journal else None) as folder:
             output = Path(folder) / "audio.wav"
             control.state("GENERATING" if getattr(adapter, "is_warm", False) is True else "LOADING_MODEL")
             if hasattr(adapter, "synthesize_job"):
-                adapter.synthesize_job(job, output, lease.cancelled, control.state)
+                adapter.synthesize_job(job, output, lease.cancelled, control.state, progress=control.monitor.progress)
             else:
                 control.state("GENERATING")
                 extra = {"language": job.get("language")} if getattr(adapter, "accepts_language", False) is True else {}
+                if getattr(adapter, "reports_progress", False) is True:
+                    extra["progress"] = control.monitor.progress
                 adapter.synthesize(job["textSnapshot"], job["voiceId"], job["speed"], output, **extra)
             audio_seconds = validate(output)
             wav_bytes = output.stat().st_size
@@ -105,14 +111,19 @@ def process(api, job, adapter, stop, control=None, journal=None):
             control.state("UPLOADING")
             if journal:
                 journal.record(job_id, "UPLOADING")
+            stage = "upload-url"
             link = api.post(prefix + "/upload-url", body)
             lease.check()
+            stage = "upload"
             upload(link["url"], output, lease.cancelled)
             lease.check()
             # Avoid a renewal racing successful completion and getting 409.
             lease.close()
+            stage = "lease"
             lease.renew()
             finalizing = True
+            stage = "complete"
+            control.state("COMPLETING")
             if journal:
                 journal.record(job_id, "COMPLETING")
             for attempt in range(3):
@@ -130,10 +141,17 @@ def process(api, job, adapter, stop, control=None, journal=None):
         log.info("job complete", extra={"event": "JOB_COMPLETE", "job_id": job_id,
             "durationSeconds": time.monotonic() - started, "wavBytes": wav_bytes, "audioSeconds": audio_seconds})
         completed = True
+        control.monitor.job_finished(True, audio_seconds=audio_seconds)
         return True
     except Exception as error:
-        code = error.code if isinstance(error, AgentError) else "INFERENCE_FAILED"
-        log.warning("job failed", extra={"event": "JOB_FAILED", "job_id": job_id})
+        status = http_failure(error)
+        code = (error.code if isinstance(error, AgentError) else
+                "LEASE_EXPIRED" if status == 409 else "INFERENCE_FAILED" if stage == "generate" and status is None else
+                f"HTTP_{status}" if status else "NETWORK_UNAVAILABLE" if isinstance(error, httpx.TransportError) else "INFERENCE_FAILED")
+        log.warning("job failed", extra={"event": "JOB_FAILED", "job_id": job_id, "stage": stage, "code": code,
+                                         "httpStatus": status, "errorType": type(error).__name__})
+        control.monitor.problem(stage, status, type(error).__name__)
+        control.monitor.job_finished(False, code)
         if journal:
             journal.record(job_id, "COMPLETION_UNKNOWN" if finalizing else "ABANDONED")
         # Completion may already have committed. Backend lease/idempotency owns
@@ -161,39 +179,87 @@ def run(api, adapter, stop, control=None, journal=None):
             adapter.close()
 
 
+LOCAL_FAILURES = frozenset({"MODEL_VERSION_MISMATCH", "MODEL_MISSING", "GPU_UNAVAILABLE", "GPU_OUT_OF_MEMORY",
+                            "INVALID_WAV", "INFERENCE_FAILED"})
+
+
+def pauses_queue(code):
+    """Local runtime failures and server HTTP errors pause; a 409 (LEASE_EXPIRED) or a network
+    blip does not, because the next heartbeat already backs off while the network is down."""
+    return code in LOCAL_FAILURES or (code.startswith("HTTP_") and code != "HTTP_409")
+
+
+QUEUE_INTERVAL = 30
+QUEUE_UNSUPPORTED_INTERVAL = 600
+
+
+def poll_queue(api, monitor, last, now=None):
+    """Refresh the server queue summary at a low cadence. Returns the time of this attempt or `last`."""
+    now = time.monotonic() if now is None else now
+    if not hasattr(api, "get"):
+        return last
+    previous = monitor.snapshot()["queue"]
+    interval = QUEUE_UNSUPPORTED_INTERVAL if previous and previous.get("status") == "unsupported" else QUEUE_INTERVAL
+    if last is not None and now - last < interval:
+        return last
+    try:
+        data = api.get("tts-agents/queue")
+        monitor.set_queue({"status": "ok", "data": data if isinstance(data, dict) else {}})
+    except Exception as error:
+        status = http_failure(error)
+        monitor.set_queue({"status": "unsupported" if status in (404, 405) else "error", "httpStatus": status})
+    return now
+
+
 def _run(api, adapter, stop, control=None, journal=None):
     control = control or Control()
     delay = 2
+    queue_checked = None
     if journal:
         journal.recover()
     while not stop.is_set():
         if control.paused.is_set():
-            control.state("PAUSED")
+            control.state("PAUSED", control.pause_reason)
             stop.wait(.25)
             continue
+        stage = "heartbeat"
         try:
             api.post("tts-agents/heartbeat", {"modelVersion": adapter.model_version, "capabilities": json.dumps(adapter.capabilities)})
+            control.monitor.contact()
+            stage = "claim"
             control.state("CLAIMING")
             job = api.post("tts-agents/jobs/claim")
             if job:
                 control.active.set()
                 try:
                     success = process(api, job, adapter, stop, control, journal)
-                    if not success and control.last_error in {
-                            "MODEL_VERSION_MISMATCH", "MODEL_MISSING", "GPU_UNAVAILABLE", "GPU_OUT_OF_MEMORY", "INVALID_WAV", "INFERENCE_FAILED"}:
-                        control.paused.set()  # Do not drain the queue on a broken local runtime.
+                    if not success and pauses_queue(control.last_error):
+                        # Do not drain the queue on a broken local runtime, or burn GPU minutes on
+                        # jobs the server cannot accept (for example an upload that keeps failing).
+                        control.pause_reason = control.last_error
+                        control.paused.set()
                 finally:
                     control.active.clear()
             else:
                 control.state("IDLE")
+                queue_checked = poll_queue(api, control.monitor, queue_checked)
                 stop.wait(5)
             delay = 2
         except Exception as error:
-            if http_failure(error) in (401, 403):
-                log.warning("authentication required", extra={"event": "AUTH_REQUIRED"})
+            status = http_failure(error)
+            control.monitor.problem(stage, status, type(error).__name__)
+            if status in (401, 403):
+                log.warning("authentication required", extra={"event": "AUTH_REQUIRED", "stage": stage, "httpStatus": status})
                 control.state("PAIRING_REQUIRED", "AUTH_EXPIRED")
                 return
-            control.state("OFFLINE", "NETWORK_UNAVAILABLE")
-            log.warning("connection failed", extra={"event": "CONNECTION_FAILED"})
+            if status:
+                # The server answered: not a network outage. 5xx is usually a restart or deploy.
+                code = "SERVER_ERROR" if status >= 500 else "REQUEST_REJECTED"
+                log.warning("request failed", extra={"event": "REQUEST_FAILED", "stage": stage, "httpStatus": status})
+            else:
+                code = "NETWORK_UNAVAILABLE"
+                log.warning("connection failed", extra={"event": "CONNECTION_FAILED", "stage": stage,
+                                                        "errorType": type(error).__name__})
+            control.state("OFFLINE", code)
             stop.wait(delay + random.random())
             delay = min(delay * 2, 60)

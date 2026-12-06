@@ -8,6 +8,24 @@ import time
 from .errors import AgentError
 
 
+def read_stage(path):
+    """Parse the runtime's stage file: "GENERATING" or "GENERATING <done>/<total>".
+
+    Returns (stage, done, total) or None. The runtime replaces the file atomically, but on Windows
+    a read can still meet a sharing violation; that is a missed update, never a failed job."""
+    try:
+        text = path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    word, _, rest = text.partition(" ")
+    if word != "GENERATING":
+        return None
+    done, _, total = rest.partition("/")
+    if done.isdigit() and total.isdigit() and 0 <= int(done) <= int(total) and int(total) > 0:
+        return word, int(done), int(total)
+    return word, None, None
+
+
 class RuntimeAdapter:
     def __init__(self, model_dir, command, manifest, local_setup=None):
         self.folder, self.command = Path(model_dir), list(command)
@@ -24,7 +42,7 @@ class RuntimeAdapter:
     def is_warm(self):
         return self.process is not None and self.process.poll() is None
 
-    def synthesize_job(self, job, output, cancelled, state):
+    def synthesize_job(self, job, output, cancelled, state, progress=None):
         stage_path = output.with_suffix(".stage")
         result_path = output.with_suffix(".result")
         result_path.unlink(missing_ok=True)
@@ -52,6 +70,7 @@ class RuntimeAdapter:
             self.process.stdin.write(json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n")
             self.process.stdin.flush()
             started = time.monotonic()
+            last = None
             while True:
                 if cancelled():
                     raise AgentError("LEASE_EXPIRED")
@@ -66,8 +85,13 @@ class RuntimeAdapter:
                 if self.process.poll() is not None:
                     codes = {20: "GPU_UNAVAILABLE", 21: "GPU_OUT_OF_MEMORY", 22: "MODEL_VERSION_MISMATCH", 23: "MODEL_MISSING", 24: "INVALID_WAV"}
                     raise AgentError(codes.get(self.process.returncode, "INFERENCE_FAILED"))
-                if stage_path.exists() and stage_path.read_text(encoding="ascii") == "GENERATING":
-                    state("GENERATING")
+                current = read_stage(stage_path)
+                if current and current != last:
+                    if last is None:
+                        state("GENERATING")
+                    if progress and current[1] is not None:
+                        progress(current[1], current[2])
+                    last = current
                 time.sleep(.1)
         except BaseException:
             self.close()

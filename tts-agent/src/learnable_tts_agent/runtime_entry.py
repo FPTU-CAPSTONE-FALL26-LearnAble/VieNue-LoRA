@@ -7,6 +7,17 @@ from pathlib import Path
 import sys
 
 
+def write_stage(path, text):
+    """Atomic, best-effort stage report for the controller. A sharing violation on Windows
+    (the controller reading at the same instant) must never fail inference."""
+    try:
+        pending = path.with_suffix(".stage-tmp")
+        pending.write_text(text, encoding="ascii")
+        os.replace(pending, path)
+    except OSError:
+        pass
+
+
 def main():
     # Suppress SDK/native chatter before loading the model: it can contain text.
     logging.disable(logging.CRITICAL)
@@ -55,9 +66,12 @@ def main():
                             return 22
                         adapter = from_package(folder, manifest)
                     identity = current
-                Path(request["stagePath"]).write_text("GENERATING", encoding="ascii")
+                stage_path = Path(request["stagePath"])
+                write_stage(stage_path, "GENERATING")
                 # Only adapters that route voices by language take it; the V9 adapter keeps its signature.
                 extra = {"language": request.get("language")} if getattr(adapter, "accepts_language", False) is True else {}
+                if getattr(adapter, "reports_progress", False) is True:
+                    extra["progress"] = lambda done, total, target=stage_path: write_stage(target, f"GENERATING {done}/{total}")
                 adapter.synthesize(request["text"], request["voice"], request["speed"], Path(request["output"]), **extra)
                 try:
                     validate(Path(request["output"]))

@@ -104,6 +104,7 @@ class VieNeuV2Adapter:
     voice id and checked against the job language. Text is split at sentence boundaries, normalised,
     and generated in batches; CUDA out-of-memory halves the batch before giving up."""
     accepts_language = True
+    reports_progress = True
 
     def __init__(self, backbone, voices_file, model_version, sdk_path=None, batch_size=8):
         if sdk_path:
@@ -134,10 +135,12 @@ class VieNeuV2Adapter:
         self.capabilities.update(precision="float16", engine=V2_ENGINE,
                                  languages=sorted({v["language"] for v in self.voices.values()}))
 
-    def _generate(self, chunks, voice):
+    def _generate(self, chunks, voice, progress=None):
         import torch
         out, start, size = [], 0, self.batch_size
         while start < len(chunks):
+            if progress:
+                progress(start, len(chunks))
             group = chunks[start:start + size]
             try:
                 wavs = self.model.infer_batch(group, ref_codes=voice["codes"], ref_text=voice["text"],
@@ -150,9 +153,11 @@ class VieNeuV2Adapter:
                 continue
             out.extend(wavs)
             start += len(group)
+        if progress:
+            progress(len(chunks), len(chunks))
         return out
 
-    def synthesize(self, text, voice, speed, output, language=None):
+    def synthesize(self, text, voice, speed, output, language=None, progress=None):
         import numpy as np
         import soundfile as sf
         entry = self.voices.get(voice)
@@ -161,7 +166,7 @@ class VieNeuV2Adapter:
         chunks = self._chunks(text, max_chars=256)
         if not chunks:
             raise ValueError("Text has nothing to read")
-        wavs = self._generate(chunks, entry)
+        wavs = self._generate(chunks, entry, progress)
         for index, samples in enumerate(wavs):
             if np.asarray(samples).size == 0:  # one retry for a chunk that produced no speech
                 wavs[index] = self._generate([chunks[index]], entry)[0]

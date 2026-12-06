@@ -16,6 +16,9 @@ class ApiClient:
         response = self.client.post(path, json=body or {})
         return self._data(response)
 
+    def get(self, path):
+        return self._data(self.client.get(path))
+
     def delete(self, path):
         return self._data(self.client.delete(path))
 

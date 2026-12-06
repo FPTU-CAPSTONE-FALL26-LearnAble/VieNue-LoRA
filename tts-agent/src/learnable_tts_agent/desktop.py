@@ -1,17 +1,37 @@
 """Tray controller. Heavy libraries run only in the independent runtime process."""
+from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
+import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from .api_client import ApiClient
 from .config import adopt_bundled_model, data_root, read_settings, save_settings, https_url
 from .credentials import Credentials
 from .errors import AgentError, http_failure
 from .job_worker import run
-from .lifecycle import Control, Journal, setup_logging, close_logging
+from .credentials import timestamp
+from .lifecycle import Control, Journal, Monitor, setup_logging, close_logging
 from .model_manager import download, verify
 from .runtime_process import RuntimeAdapter, doctor
+
+log = logging.getLogger("learnable_tts_agent.desktop")
+OFFLINE_NOTICE_SECONDS = 30
+EXPIRY_WARNING_SECONDS = 30 * 60
+
+
+def startup_failure(stage, error):
+    """Map a worker start-up failure to a public code; never inspect the message."""
+    if isinstance(error, AgentError):
+        return error.code
+    if stage == "doctor":
+        return "GPU_CHECK_FAILED"
+    if stage == "verify":
+        return "MODEL_MISSING" if isinstance(error, FileNotFoundError) else "MODEL_INVALID"
+    return "STARTUP_FAILED"
 
 
 def main():
@@ -53,7 +73,14 @@ def main():
             self.events.state.connect(self.state)
             self.events.done.connect(self.finished)
             self.thread = None
-            self.control = Control(lambda state, code: self.events.state.emit(state, code))
+            self.monitor = Monitor()
+            self.control = Control(lambda state, code: self.events.state.emit(state, code), self.monitor)
+            self.current_state = ""
+            self.current_code = ""
+            self.offline_since = None
+            self.offline_noticed = False
+            self.expiry_noticed = None
+            self.monitor_window = None
             self.busy = False
             self.exiting = False
             self.pending = None
@@ -77,9 +104,9 @@ def main():
             self.detail = self.menu.addAction("")
             self.detail.setEnabled(False)
             self.menu.addSeparator()
-            actions = [("Open Dashboard", self.dashboard), ("Settings", self.configure),
+            actions = [("Bảng điều khiển", self.open_monitor), ("Open Dashboard", self.dashboard), ("Settings", self.configure),
                 ("Pair Device", self.pair), ("Pause / Resume", self.pause),
-                ("Check GPU", self.gpu), ("View Logs", lambda: open_folder(root / "logs")),
+                ("Check GPU", self.gpu), ("View Logs", self.logs),
                 ("Check for Updates / Install Package", self.install), ("Unpair Device", self.unpair),
                 ("Start with Windows", self.startup), ("Exit", self.exit)]
             for label, callback in actions:
@@ -87,6 +114,7 @@ def main():
                 action.triggered.connect(lambda checked=False, fn=callback: self.safe(fn))
                 self.menu.addAction(action)
             self.tray.setContextMenu(self.menu)
+            self.tray.activated.connect(lambda reason: reason == QSystemTrayIcon.DoubleClick and self.safe(self.open_monitor))
             self.tray.setToolTip("LearnAble TTS Agent")
             self.tray.show()
             self.timer = QTimer()
@@ -104,6 +132,11 @@ def main():
             self.tray.showMessage("LearnAble TTS Agent", message, QSystemTrayIcon.Warning, 5000)
 
         def state(self, state, code=""):
+            self.current_state, self.current_code = state, code
+            if state == "OFFLINE":
+                self.offline_since = self.offline_since or time.monotonic()
+            else:
+                self.offline_since, self.offline_noticed = None, False
             self.status.setText(state + (" — " + code if code else ""))
             self.tray.setToolTip("LearnAble TTS Agent — " + state)
             if state in ("PAIRING_REQUIRED", "MODEL_SETUP_REQUIRED", "ERROR") and (state + code) != self.last_notice:
@@ -132,29 +165,53 @@ def main():
                 self.state("PAIRING_REQUIRED", "DEVICE_UNPAIRED")
                 return
             if not credential:
+                self.monitor.set_credential_expiry(None)
                 self.state("PAIRING_REQUIRED")
                 return
+            expires = credential.get("expiresAt")
+            self.monitor.set_credential_expiry(expires)
             model_dir = self.settings.get("modelDir")
             if not model_dir:
                 self.state("MODEL_SETUP_REQUIRED")
                 return
-            paused = self.control.paused.is_set()
-            self.control = Control(lambda state, code: self.events.state.emit(state, code))
+            paused, reason = self.control.paused.is_set(), self.control.pause_reason
+            self.control = Control(lambda state, code: self.events.state.emit(state, code), self.monitor)
             if paused:
                 self.control.paused.set()
+                self.control.pause_reason = reason
+            control = self.control
             def worker():
                 api = None
+                stage = "verify"
                 try:
+                    control.state("STARTING", "VERIFYING_MODEL")
                     # Disk integrity check is background work; it never loads GPU weights.
                     manifest = verify(Path(model_dir))
+                    stage = "startup"
                     adapter = RuntimeAdapter(model_dir, self.runtime_command(), manifest)
-                    adapter.capabilities.update(doctor(self.runtime_command()))
+                    stage = "doctor"
+                    control.state("STARTING", "CHECKING_GPU")
+                    try:
+                        adapter.capabilities.update(doctor(self.runtime_command()))
+                    except subprocess.TimeoutExpired as error:
+                        # GPU details are informational. A cold first start can exceed the timeout;
+                        # a real GPU problem still fails the first job and pauses the queue.
+                        log.warning("gpu check slow", extra={"event": "STARTUP_FAILED", "stage": "doctor",
+                                                              "errorType": type(error).__name__, "code": "GPU_CHECK_TIMEOUT"})
+                        self.monitor.problem("doctor", None, type(error).__name__)
+                    stage = "heartbeat"
                     api = ApiClient(base, credential["token"])
-                    run(api, adapter, self.control.stop, self.control, Journal(root / "jobs"))
-                except AgentError as error:
-                    self.events.state.emit("ERROR", error.code)
-                except Exception:
-                    self.events.state.emit("MODEL_SETUP_REQUIRED", "MODEL_MISSING")
+                    run(api, adapter, control.stop, control, Journal(root / "jobs"))
+                    if control.last_error == "AUTH_EXPIRED" and expires and timestamp(expires) <= datetime.now(timezone.utc):
+                        log.warning("device credential expired", extra={"event": "CREDENTIAL_EXPIRED"})
+                        self.events.state.emit("PAIRING_REQUIRED", "CREDENTIAL_EXPIRED")
+                except Exception as error:
+                    code = startup_failure(stage, error)
+                    log.warning("worker start failed", extra={"event": "STARTUP_FAILED", "stage": stage,
+                                                              "errorType": type(error).__name__, "code": code})
+                    self.monitor.problem(stage, None, type(error).__name__)
+                    model_problem = code in ("MODEL_MISSING", "MODEL_INVALID", "MODEL_VERSION_MISMATCH")
+                    self.events.state.emit("MODEL_SETUP_REQUIRED" if model_problem else "ERROR", code)
                 finally:
                     if api:
                         api.close()
@@ -176,6 +233,7 @@ def main():
                 callback()
 
         def tick(self):
+            self.check_warnings()
             if self.thread and self.thread.is_alive():
                 return
             if self.exiting and not self.busy:
@@ -184,6 +242,37 @@ def main():
             elif self.pending:
                 callback, self.pending = self.pending, None
                 self.safe(callback)
+
+        def check_warnings(self):
+            if (self.offline_since and not self.offline_noticed and
+                    time.monotonic() - self.offline_since > OFFLINE_NOTICE_SECONDS):
+                self.offline_noticed = True
+                self.notice("Mất kết nối tới máy chủ LearnAble hơn 30 giây. Agent vẫn tự thử lại; "
+                            "mở Bảng điều khiển để xem chi tiết.")
+            expires = self.monitor.snapshot()["credentialExpires"]
+            if expires and expires != self.expiry_noticed:
+                try:
+                    left = (timestamp(expires) - datetime.now(timezone.utc)).total_seconds()
+                except ValueError:
+                    return
+                if 0 < left <= EXPIRY_WARNING_SECONDS:
+                    self.expiry_noticed = expires
+                    self.notice(f"Token thiết bị hết hạn sau {int(left // 60) + 1} phút. "
+                                "Đăng ký máy lại trên web và dùng Pair Device để tiếp tục nhận job.")
+
+        def open_monitor(self, tab=0):
+            # Read-only window: safe while a job runs, so it bypasses idle_action.
+            from .monitor_window import MonitorWindow
+            if self.monitor_window is None:
+                self.monitor_window = MonitorWindow(self.monitor, root / "logs", self.status_info,
+                    open_folder=open_folder, open_settings=lambda: self.safe(self.configure),
+                    open_pair=lambda: self.safe(self.pair))
+            self.monitor_window.show_tab(tab)
+
+        def status_info(self):
+            return {"state": self.current_state, "code": self.current_code,
+                    "device": self.settings.get("deviceLabel", ""), "model": Path(self.settings.get("modelDir") or "").name,
+                    "paused": self.control.paused.is_set()}
 
         def background(self, title, callback):
             self.busy = True
@@ -200,6 +289,9 @@ def main():
             QMessageBox.information(None, title, message)
             self.settings = read_settings(root)
             self.start()
+
+        def logs(self):
+            self.open_monitor(tab=1)
 
         def dashboard(self):
             url = self.settings.get("dashboardUrl")
@@ -230,7 +322,9 @@ def main():
             if not base:
                 self.notice("Set the HTTPS API URL first.")
                 return
-            if self.vault.load(base):
+            # A credential the server has rejected (or that expired) may be replaced in place;
+            # a working one must be unpaired first so it is revoked on the server.
+            if self.vault.load(base) and self.current_state != "PAIRING_REQUIRED":
                 self.notice("Unpair the current device before pairing another account.")
                 self.start()
                 return

@@ -1,120 +1,129 @@
-"""Desktop settings view; public connection settings stay behind advanced options."""
+"""Desktop settings view, styled after the LearnAble lecturer web app (see theme.py).
+
+Runtime and dashboard settings stay behind the advanced section.
+"""
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget,
 )
+
+from .theme import STYLE
+
+
+def _label(text, name, wrap=True):
+    label = QLabel(text)
+    label.setObjectName(name)
+    label.setWordWrap(wrap)
+    return label
 
 
 class SettingsDialog(QDialog):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self._settings = dict(settings)
-        self.setWindowTitle("LearnAble · Cài đặt")
-        self.setMinimumWidth(580)
-        self.resize(640, 620)
-        self.setStyleSheet("""
-            QDialog { background: #f4f7fc; color: #172b4d; }
-            QWidget { font-family: 'Segoe UI'; font-size: 10pt; }
-            QLabel { color: #172b4d; background: transparent; }
-            QLabel#brand { color: #4361db; font-size: 11pt; font-weight: 700; }
-            QLabel#title { font-size: 23pt; font-weight: 700; }
-            QLabel#subtitle, QLabel#hint { color: #607089; }
-            QLabel#sectionTitle { font-size: 12pt; font-weight: 600; }
-            QFrame#card { background: white; border: 1px solid #dfe6f1; border-radius: 14px; }
-            QLineEdit { background: #fbfcff; border: 1px solid #cbd5e5;
-                border-radius: 7px; padding: 9px 11px; color: #172b4d;
-                selection-background-color: #4361db; min-height: 20px; }
-            QLineEdit:focus { border: 2px solid #4361db; padding: 8px 10px; }
-            QPushButton { background: white; border: 1px solid #cbd5e5;
-                border-radius: 7px; padding: 9px 16px; color: #304568; }
-            QPushButton:hover { background: #edf2ff; border-color: #4361db; }
-            QPushButton:pressed { background: #dfe7ff; }
-            QPushButton:focus { border: 2px solid #4361db; }
-            QPushButton#primary { background: #4361db; color: white; border-color: #4361db; font-weight: 600; }
-            QPushButton#primary:hover { background: #344ec0; }
-            QPushButton#advancedToggle { border: none; text-align: left; color: #4361db; padding-left: 0; }
-        """)
+        self.setWindowTitle("LearnAble TTS Agent · Cài đặt")
+        self.setMinimumWidth(600)
+        self.resize(640, 640)
+        self.setStyleSheet(STYLE)
+        self.fields = {}
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(12)
-        for text, name in [("LEARNABLE / TTS AGENT", "brand"), ("Không gian giọng đọc", "title"),
-                           ("Thiết lập máy và model để sẵn sàng tạo audio học liệu.", "subtitle")]:
-            label = QLabel(text)
-            label.setObjectName(name)
-            label.setWordWrap(True)
-            layout.addWidget(label)
+        layout.setSpacing(16)
+
+        header = QVBoxLayout()
+        header.setSpacing(6)
+        header.addWidget(_label("LEARNABLE · TTS AGENT", "brand"))
+        header.addWidget(_label("Cài đặt Local TTS trên máy của bạn", "title"))
+        header.addWidget(_label("Kết nối ứng dụng với LearnAble và chọn gói model đã xác minh "
+                                "trước khi đăng ký thiết bị.", "description"))
+        layout.addLayout(header)
 
         card = QFrame()
         card.setObjectName("card")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(20, 18, 20, 18)
-        card_layout.setSpacing(12)
-        heading = QLabel("Thiết bị & model")
-        heading.setObjectName("sectionTitle")
-        card_layout.addWidget(heading)
-        form = QFormLayout()
-        form.setSpacing(12)
-        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        self.fields = {}
-        for key, label, placeholder in [
-            ("deviceLabel", "Tên máy", "Ví dụ: Máy giảng viên"),
-            ("modelDir", "Thư mục model", "Chọn gói model đã xác minh"),
-        ]:
-            field = QLineEdit(settings.get(key, ""))
-            field.setAccessibleName(label)
-            field.setPlaceholderText(placeholder)
-            self.fields[key] = field
-            if key == "modelDir":
-                row = QHBoxLayout()
-                row.addWidget(field, 1)
-                browse = QPushButton("Chọn thư mục…")
-                browse.clicked.connect(self.browse_model)
-                row.addWidget(browse)
-                form.addRow(label, row)
-            else:
-                form.addRow(label, field)
-        card_layout.addLayout(form)
-        hint = QLabel("Model chạy trên máy của bạn. Chọn thư mục chứa gói model đã cài đặt.")
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        card_layout.addWidget(hint)
+        card_layout.setContentsMargins(24, 20, 24, 22)
+        card_layout.setSpacing(14)
+        card_layout.addWidget(_label("Thiết bị & model", "cardTitle"))
+        card_layout.addLayout(self._field("deviceLabel", "Tên máy", "Ví dụ: Laptop giảng viên"))
+        card_layout.addLayout(self._field("apiUrl", "API URL", "https://api.learnable.site/api/v1",
+                                          "Ứng dụng và trang web phải dùng cùng một Backend."))
+        card_layout.addLayout(self._field("modelDir", "Thư mục model đã xác minh", "Chọn gói model đã cài đặt",
+                                          "Chọn thư mục model có manifest.json và manifest.sha256.",
+                                          browse=("Chọn thư mục…", self.browse_model)))
         layout.addWidget(card)
+
+        panel = QFrame()
+        panel.setObjectName("panel")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(16, 14, 16, 14)
+        panel_layout.setSpacing(4)
+        panel_layout.addWidget(_label("Sau khi lưu", "panelTitle"))
+        panel_layout.addWidget(_label("Mở menu ở khay hệ thống (dấu ^ cạnh đồng hồ), chọn Pair Device và dán "
+                                      "Agent ID, token, hạn dùng từ trang Đăng ký máy trên web.", "hint"))
+        layout.addWidget(panel)
 
         self.toggle = QPushButton("›  Cài đặt nâng cao")
         self.toggle.setObjectName("advancedToggle")
         self.toggle.setCheckable(True)
-        self.toggle.setAccessibleName("Hiện hoặc ẩn cài đặt kết nối nâng cao")
+        self.toggle.setCursor(Qt.PointingHandCursor)
+        self.toggle.setAccessibleName("Hiện hoặc ẩn cài đặt nâng cao")
         layout.addWidget(self.toggle)
+
         self.advanced = QWidget()
-        advanced_form = QFormLayout(self.advanced)
-        advanced_form.setContentsMargins(0, 0, 0, 0)
-        advanced_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        advanced_form.setSpacing(10)
-        for key, label in [("apiUrl", "Địa chỉ API"), ("dashboardUrl", "Trang quản lý")]:
-            field = QLineEdit(settings.get(key, ""))
-            field.setAccessibleName(label)
-            self.fields[key] = field
-            advanced_form.addRow(label, field)
+        advanced_layout = QVBoxLayout(self.advanced)
+        advanced_layout.setContentsMargins(0, 0, 0, 0)
+        advanced_layout.setSpacing(14)
+        advanced_layout.addLayout(self._field("dashboardUrl", "Web dashboard URL", "https://www.learnable.site",
+                                              "Có thể để trống khi thử trên localhost."))
         self.runtime = QLineEdit((settings.get("runtimeCommand") or [""])[0])
-        self.runtime.setAccessibleName("File chạy runtime")
-        self.runtime.setPlaceholderText("Tự động dùng runtime đi kèm ứng dụng")
-        runtime_row = QHBoxLayout()
-        runtime_row.addWidget(self.runtime, 1)
-        browse_runtime = QPushButton("Chọn file…")
-        browse_runtime.clicked.connect(self.browse_runtime)
-        runtime_row.addWidget(browse_runtime)
-        advanced_form.addRow("Runtime", runtime_row)
+        advanced_layout.addLayout(self._field(None, "Runtime", "Tự động dùng runtime đi kèm ứng dụng",
+                                              browse=("Chọn file…", self.browse_runtime), widget=self.runtime))
         self.advanced.hide()
         self.toggle.toggled.connect(self.show_advanced)
         layout.addWidget(self.advanced)
         layout.addStretch()
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        self.buttons.button(QDialogButtonBox.Save).setText("Lưu cài đặt")
-        self.buttons.button(QDialogButtonBox.Save).setObjectName("primary")
-        self.buttons.button(QDialogButtonBox.Cancel).setText("Hủy")
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        layout.addWidget(self.buttons)
+
+        divider = QFrame()
+        divider.setObjectName("divider")
+        divider.setFrameShape(QFrame.HLine)
+        layout.addWidget(divider)
+        footer = QHBoxLayout()
+        footer.addStretch()
+        cancel = QPushButton("Hủy")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Lưu cài đặt")
+        save.setObjectName("primary")
+        save.setDefault(True)
+        save.clicked.connect(self.accept)
+        footer.addWidget(cancel)
+        footer.addWidget(save)
+        layout.addLayout(footer)
+
+    def _field(self, key, label, placeholder, hint=None, browse=None, widget=None):
+        field = widget if widget is not None else QLineEdit(self._settings.get(key, ""))
+        field.setAccessibleName(label)
+        field.setPlaceholderText(placeholder)
+        if key:
+            self.fields[key] = field
+        column = QVBoxLayout()
+        column.setSpacing(6)
+        title = _label(label, "fieldLabel", wrap=False)
+        title.setBuddy(field)
+        column.addWidget(title)
+        if browse:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(field, 1)
+            button = QPushButton(browse[0])
+            button.clicked.connect(browse[1])
+            row.addWidget(button)
+            column.addLayout(row)
+        else:
+            column.addWidget(field)
+        if hint:
+            column.addWidget(_label(hint, "hint"))
+        return column
 
     def show_advanced(self, visible):
         self.advanced.setVisible(visible)
