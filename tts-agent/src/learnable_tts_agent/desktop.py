@@ -109,7 +109,7 @@ def main():
             self.vault = Credentials()
             self.tray = QSystemTrayIcon(app.style().standardIcon(QStyle.SP_MediaVolume), app)
             self.menu = QMenu()
-            self.status = self.menu.addAction("STARTING")
+            self.status = self.menu.addAction("Status: Starting")
             self.status.setEnabled(False)
             self.detail = self.menu.addAction("")
             self.detail.setEnabled(False)
@@ -147,8 +147,10 @@ def main():
                 self.offline_since = self.offline_since or time.monotonic()
             else:
                 self.offline_since, self.offline_noticed = None, False
-            self.status.setText(state + (" — " + code if code else ""))
-            self.tray.setToolTip("LearnAble TTS Agent — " + state)
+            from .monitor_model import state_text
+            label, detail, _ = state_text(state, code)
+            self.status.setText("Status: " + label + (" — " + detail if detail else ""))
+            self.tray.setToolTip("LearnAble TTS Agent — " + label)
             if state in ("PAIRING_REQUIRED", "MODEL_SETUP_REQUIRED", "ERROR") and (state + code) != self.last_notice:
                 self.notice(state.replace("_", " ") + (": " + code if code else ""))
                 self.last_notice = state + code

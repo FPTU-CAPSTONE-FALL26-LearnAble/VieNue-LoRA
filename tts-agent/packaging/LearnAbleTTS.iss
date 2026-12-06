@@ -1,5 +1,5 @@
 ; Compile after building controller and the separate reviewed runtime on Windows x64.
-#define AppVersion "0.3.1"
+#define AppVersion "0.3.2"
 ; Optional: bundle a verified model package with /DModelDir=<package folder> /DModelVersion=<modelVersion>.
 ; The agent selects {app}\models\<ModelVersion> on its first start after installation.
 [Setup]
