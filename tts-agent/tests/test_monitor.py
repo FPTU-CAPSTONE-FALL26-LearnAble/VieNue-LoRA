@@ -166,6 +166,14 @@ class DiagnosticsTests(unittest.TestCase):
 
 
 class QueuePollTests(unittest.TestCase):
+    def test_unknown_route_answered_with_401_counts_as_unsupported(self):
+        from learnable_tts_agent.job_worker import poll_queue
+        for status, expected in ((401, "unsupported"), (403, "unsupported"), (500, "error")):
+            monitor, api = Monitor(), Mock()
+            api.get.side_effect = rejected(status)
+            poll_queue(api, monitor, None, now=100)
+            self.assertEqual(expected, monitor.snapshot()["queue"]["status"], status)
+
     def test_polls_at_low_cadence_and_backs_off_when_unsupported(self):
         monitor, api = Monitor(), Mock()
         api.get.return_value = {"claimable": 1, "items": []}

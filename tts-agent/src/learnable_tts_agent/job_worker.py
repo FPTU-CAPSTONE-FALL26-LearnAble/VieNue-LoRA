@@ -207,7 +207,9 @@ def poll_queue(api, monitor, last, now=None):
         monitor.set_queue({"status": "ok", "data": data if isinstance(data, dict) else {}})
     except Exception as error:
         status = http_failure(error)
-        monitor.set_queue({"status": "unsupported" if status in (404, 405) else "error", "httpStatus": status})
+        # The queue is only read right after a heartbeat and claim succeeded with the same token, so a
+        # 401/403 here means the route is missing: LearnAble answers unknown routes with 401, not 404.
+        monitor.set_queue({"status": "unsupported" if status in (401, 403, 404, 405) else "error", "httpStatus": status})
     return now
 
 
