@@ -30,7 +30,7 @@ runtime/     Independently downloaded runtime versions
 
 **Pause** finishes the current job and stops claiming. **Exit** stops new work, terminates inference, and allows cleanup; interrupted work is recovered by backend lease expiry. A Windows Job Object ties child inference lifetime to its controller, including controller crashes. Restart never uploads or completes a job based on a local WAV/journal. Old temporary work is discarded; the backend remains the source of truth.
 
-No model weights remain loaded while Idle. Model execution is in a separate process per job; this trades cold-start time for deterministic VRAM release and cancellation. Readiness checks query CUDA properties without loading weights. Lease renewal runs in a separate thread during model loading, synthesis and upload. Renewed expiry comes from the backend response; older null responses use the originally granted lifetime conservatively. A failed renewal stops further upload/completion. Completion response loss has bounded idempotent retries; uncertain completion is never followed by a fail mutation.
+The first job loads the model in a separate runtime process. Successful jobs reuse that process and its loaded model, including while Idle or Paused; GPU memory stays occupied until the worker stops. Cancellation, failed jobs, authentication shutdown, model/runtime changes and Exit close the runtime; the next job then reloads it. Update the controller and runtime together: the persistent runtime uses newline-delimited requests and atomic per-job completion files, and is incompatible with the older one-shot runtime. Readiness checks query CUDA properties without loading weights. Lease renewal runs in a separate thread during model loading, synthesis and upload. Renewed expiry comes from the backend response; older null responses use the originally granted lifetime conservatively. A failed renewal stops further upload/completion. Completion response loss has bounded idempotent retries; uncertain completion is never followed by a fail mutation.
 
 Model/runtime packages are activated only while work is stopped. New downloads use a staging directory, verify every file, then rename atomically. Existing version directories cannot be overwritten with different manifests. Prior versions remain available for manual rollback through Settings; automatic deletion of prior versions is intentionally not enabled. Runtime/model authenticity depends on the operator's trusted manifest hash. Do not accept a hash delivered through the same untrusted channel as a package.
 
@@ -59,7 +59,13 @@ python -m PyInstaller --noconfirm packaging/runtime.spec
 ISCC.exe packaging/LearnAbleTTS.iss
 ```
 
-Or call `scripts/build_windows.ps1` with explicit `-ControllerPython`, `-RuntimePython` and `-InnoCompiler` executable paths. It installs no dependencies. Output is `dist/installer/LearnAble-TTS-Setup.exe`; the separate onedir builds are `dist/LearnAble-TTS-Agent/` and `dist/LearnAble-TTS-Runtime/`. The installer does not include model weights. Code-sign release installers with the organization's certificate; no certificate is supplied by this repository.
+Or call `scripts/build_windows.ps1` with explicit `-ControllerPython`, `-RuntimePython` and `-InnoCompiler` executable paths. It installs no dependencies. Output is `dist/installer/LearnAble-TTS-Setup.exe`; the separate onedir builds are `dist/LearnAble-TTS-Agent/` and `dist/LearnAble-TTS-Runtime/`. By default the installer does not include model weights. To ship one download for lecturers, bundle a verified model package:
+
+```powershell
+ISCC.exe /O<output dir> /DModelDir=<package folder> /DModelVersion=<modelVersion> packaging/LearnAbleTTS.iss
+```
+
+This produces `LearnAble-TTS-Setup-<modelVersion>.exe` plus a `-1.bin` data file (disk spanning, needed above 2.1 GB) that must stay next to it; zip both into one archive. The model is installed to `{app}\models\<modelVersion>` and the agent selects it on its first start after installation (once per bundled version, so a later manual rollback in Settings is kept). The lecturer only pairs the device. Code-sign release installers with the organization's certificate; no certificate is supplied by this repository.
 
 The runtime specification includes the verified base's Qwen3 model/Qwen2 tokenizer and the legacy SDK dependencies. It does not select the SDK's default v3 Turbo or a GGUF fallback. Native DLL and dynamic import behavior must be exercised in the resulting executable, not inferred from a successful source run.
 
@@ -70,6 +76,16 @@ The Inno script starts only after user sign-in and writes HKCU startup configura
 `scripts/prepare_package.py` materializes an offline model package from existing Hugging Face caches and a local adapter. Required arguments are `--adapter-dir`, a new `--output` folder, `--base-url`, `--model-version`, `--weight-license` and `--voice-license`. It never publishes files, downloads weights or includes Trainer pickle state. It copies base/tokenizer, adapter, voices and codec cache, then writes `manifest.json` and `manifest.sha256`.
 
 The existing model manifest contract uses `modelId`, `modelVersion`, `license`, `provenance`, `runtime` and `files`. Runtime fields include backbonePath, adapterPath, codecCachePath, presetVoice, voiceId, weightLicense and voiceLicense. Each file has path, size, SHA-256 and HTTPS URL. Pin base/codec revisions through the prepared snapshot/provenance and review all executable model code. `trust_remote_code` in the upstream SDK makes this review necessary even for an offline package.
+
+### VieNeu-TTS-v2 package (bilingual, no LoRA)
+
+`scripts/prepare_package_v2.py` builds a v2 package from local caches: v2 backbone pinned to `b62b1cb` (GGUF excluded), codec and semantic-encoder caches, `voices/learnable_voices.json` and `NOTICE.txt`. Arguments: `--reference-voices` (the V9 `best_adapter/voices.json`; its Ngọc Huyền reference is checked), a new `--output`, `--model-version`, `--base-url` (only used for URL installs), optional `--batch-size` (default 8). The manifest sets `runtime.engine = vieneu-v2`; packages without that field keep loading the V9 adapter unchanged.
+
+- Voices: `learnable_vi` (language `vi`, also mixed text) and `learnable_en` (language `en`) both use the Ngọc Huyền reference. A job whose `language` does not match its voice is rejected.
+- Text is split at sentence boundaries, normalised (numbers, %, dates, units) and generated in batches; a CUDA out-of-memory error halves the batch and retries down to 1.
+- Backend: set `LOCAL_TTS_MODEL_VERSION` to the package `modelVersion`, and add an `en` question voice (`learnable_en`, same model/version), at the same time the package is installed. Otherwise the agent connects but receives no jobs.
+
+Hand-over without GitHub or S3: zip the package folder, share it through a restricted link (the voice reference is CC BY-NC 4.0; attribution is in `NOTICE.txt`), and send the printed manifest SHA-256 separately. The lecturer unzips it, chooses the folder in Settings → model folder, and compares the SHA-256 with `manifest.sha256` before starting. The agent verifies every file against the manifest before loading. Keep the previous V9 folder for rollback.
 
 `scripts/prepare_runtime_package.py` manifests a reviewed runtime onedir build for independent distribution. Its arguments are `--source`, a new `--output`, `--version`, `--base-url` and `--license`. Runtime manifests identify `modelId=learnable-tts-runtime` and the verified `entrypoint`. No script uploads packages or alters S3 policy. Review weight/voice redistribution rights before publishing a model package.
 
@@ -86,3 +102,13 @@ python -B tests/run_tests.py
 Tests mock network/model operations, validate failure and lease behavior, and include an offscreen Qt tray startup test when Qt/Windows is present. `scripts/gpu_smoke.py` explicitly runs the real local GPU adapter against cached artifacts; it is separate from the unit suite. A short smoke success does not prove the proposed 4 GB minimum across page lengths or establish pronunciation quality.
 
 Implementation references: [Qt tray API](https://doc.qt.io/qtforpython-6/PySide6/QtWidgets/QSystemTrayIcon.html), [PyInstaller runtime paths](https://pyinstaller.org/en/stable/runtime-information.html), [Inno portable compiler notes](https://jrsoftware.org/inno-setup/documentation/topic_technotes.htm), [VieNeu system requirements](https://docs.vieneu.io/vi/docs/getting-started/system-requirements/). Upstream system requirements cover several model/runtime families; they are not a benchmark for this LearnAble adapter.
+
+## Shared scenario support (Agent 0.3.3)
+
+Desktop and CLI workers using RuntimeAdapter advertise jobTypes: ["ExamPaperScenario"] on the worker heartbeat before each claim, while preserving GPU/protocol metadata. Pairing alone sends no support capability. The SDK adapters and smoke adapter do not advertise scenario support.
+
+Scenario jobs use paperId and may have slideId: null. The worker checks the claimed modelId/modelVersion before inference, forwards text/voice/speed/language unchanged, and uses the supplied jobId/lease for heartbeat, upload and complete. Backend compatibility and source revision/hash checks remain authoritative. Monitor accepts ExamPaperScenario and the legacy display alias ExamScenario. Sanitized JOB_STARTED/JOB_COMPLETE/JOB_FAILED logs contain jobId, jobType, paperId and stage; text, credentials, leases and signed URLs are excluded.
+
+Version 0.3.3 changes the controller only; the warm-runtime request protocol is unchanged. An installer built without ModelDir retains the installed model. Before installing an update, exit the agent, retain the previous installer and record the new installer SHA-256. After owner-approved installation, confirm the running version and lecturer/tts-agents heartbeat capability/model, then test scenario retry through Processing to Ready and page/question/option regression. Do not bypass backend compatibility checks or modify queued production records to force a claim. English still needs a matching backend QuestionVoices entry; changing the model does not rebind an existing queued job.
+
+Run tests from the AI repository root: .venv/Scripts/python.exe -B tts-agent/tests/run_tests.py. Scenario fixtures in tests/test_scenario.py cover null slideId, heartbeat ordering/capabilities, runtime inputs and reuse, valid stub WAV completion, expired/lost lease, model mismatch, CLI startup, Monitor labels and sanitized logs. Stub tests do not prove GPU, S3 or production behavior.

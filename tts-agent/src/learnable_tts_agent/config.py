@@ -21,6 +21,14 @@ def cache_root():
     return data_root() / "models"
 
 
+DEFAULT_API_URL = "https://api.learnable.site/api/v1"
+
+
+def api_url(settings):
+    """The configured backend, or the LearnAble production API when none is set."""
+    return (settings or {}).get("apiUrl") or DEFAULT_API_URL
+
+
 def data_root():
     return Path(os.environ.get("LEARNABLE_TTS_HOME", str(
         Path(os.environ.get("LOCALAPPDATA", Path.home())) / "LearnAbleTTS")))
@@ -40,7 +48,7 @@ def read_settings(root=None):
 
 def save_settings(value, root=None):
     # Persist only public configuration, never request bodies or credentials.
-    allowed = {"apiUrl", "dashboardUrl", "modelDir", "runtimeCommand", "deviceLabel"}
+    allowed = {"apiUrl", "dashboardUrl", "modelDir", "runtimeCommand", "deviceLabel", "bundledModel"}
     if set(value) - allowed:
         raise ValueError("Unsupported configuration field")
     if "runtimeCommand" in value and (not isinstance(value["runtimeCommand"], list) or
@@ -52,3 +60,16 @@ def save_settings(value, root=None):
             if urlsplit(value[name]).query:
                 raise ValueError("Configuration URLs cannot contain a query")
     atomic_json((root or data_root()) / "config" / "settings.json", value)
+
+
+def adopt_bundled_model(settings, app_dir):
+    """Select the model the installer placed in <app>/models/<version>, once per bundled version.
+
+    A newly installed version becomes active even if an older model folder was selected; a later
+    manual choice in Settings (e.g. rolling back) is kept until a different version is installed.
+    Returns the updated settings, or None when nothing changes."""
+    models = Path(app_dir) / "models"
+    bundled = sorted(p for p in models.iterdir() if (p / "manifest.json").is_file()) if models.is_dir() else []
+    if len(bundled) != 1 or settings.get("bundledModel") == bundled[0].name:
+        return None
+    return {**settings, "modelDir": str(bundled[0]), "bundledModel": bundled[0].name}

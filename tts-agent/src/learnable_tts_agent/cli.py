@@ -8,7 +8,7 @@ import signal
 import threading
 import sys
 from .api_client import ApiClient
-from .config import api_url, cache_root
+from .config import api_url, cache_root, read_settings
 from .model_manager import download, verify, digest
 from .inference.vieneu_adapter import VieNeuAdapter, SmokeAdapter, from_package, cuda_info
 from .job_worker import run
@@ -50,7 +50,7 @@ def main():
         elif args.command == "download-model":
             print(download(args.manifest_url, args.manifest_sha256, cache_root()))
         elif args.command == "pair":
-            url = api_url()
+            url = api_url(read_settings())
             registration = {"token": getpass.getpass("Device token returned by web registration: ").strip(),
                             "agentId": args.agent_id, "expiresAt": args.expires_at}
             api = ApiClient(url, registration["token"])
@@ -62,7 +62,7 @@ def main():
                 api.close()
                 registration.clear()
         elif args.command == "unpair":
-            url = api_url()
+            url = api_url(read_settings())
             vault = Credentials()
             credential = vault.load(url)
             if credential:
@@ -90,7 +90,7 @@ def main():
             else:
                 parser.error("Provide --model-dir, or --adapter-dir with --adapter-sha256 for the existing local Kaggle environment")
             try:
-                url = api_url()
+                url = api_url(read_settings())
                 credential = Credentials().load(url)
                 if not credential:
                     raise RuntimeError("Pair this device first")

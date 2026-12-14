@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "learnable-tts-agent"
-version = "0.2.0"
+version = "0.3.4"
 requires-python = ">=3.11"
 dependencies = ["httpx>=0.27,<1", "keyring>=25,<26"]
 
@@ -19,3 +19,6 @@ learnable-tts-runtime = "learnable_tts_agent.runtime_entry:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+learnable_tts_agent = ["assets/*.png"]
