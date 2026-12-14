@@ -84,6 +84,8 @@ def process(api, job, adapter, stop, control=None, journal=None):
     stage = "lease"
     audio_seconds = None
     started = time.monotonic()
+    diagnostics = {"job_id": job_id, "jobType": job.get("jobType"), "paperId": job.get("paperId")}
+    log.info("job started", extra={**diagnostics, "event": "JOB_STARTED", "stage": stage})
     control.monitor.job_started(job)
     try:
         if job["modelId"] != adapter.model_id or job["modelVersion"] != adapter.model_version:
@@ -138,7 +140,7 @@ def process(api, job, adapter, stop, control=None, journal=None):
                         raise AgentError("LEASE_EXPIRED") from None
         if journal:
             journal.record(job_id, "COMPLETED")
-        log.info("job complete", extra={"event": "JOB_COMPLETE", "job_id": job_id,
+        log.info("job complete", extra={**diagnostics, "event": "JOB_COMPLETE", "stage": stage,
             "durationSeconds": time.monotonic() - started, "wavBytes": wav_bytes, "audioSeconds": audio_seconds})
         completed = True
         control.monitor.job_finished(True, audio_seconds=audio_seconds)
@@ -148,7 +150,7 @@ def process(api, job, adapter, stop, control=None, journal=None):
         code = (error.code if isinstance(error, AgentError) else
                 "LEASE_EXPIRED" if status == 409 else "INFERENCE_FAILED" if stage == "generate" and status is None else
                 f"HTTP_{status}" if status else "NETWORK_UNAVAILABLE" if isinstance(error, httpx.TransportError) else "INFERENCE_FAILED")
-        log.warning("job failed", extra={"event": "JOB_FAILED", "job_id": job_id, "stage": stage, "code": code,
+        log.warning("job failed", extra={**diagnostics, "event": "JOB_FAILED", "stage": stage, "code": code,
                                          "httpStatus": status, "errorType": type(error).__name__})
         control.monitor.problem(stage, status, type(error).__name__)
         control.monitor.job_finished(False, code)
@@ -216,7 +218,6 @@ def poll_queue(api, monitor, last, now=None):
 def _run(api, adapter, stop, control=None, journal=None):
     control = control or Control()
     delay = 2
-    queue_checked = None
     if journal:
         journal.recover()
     while not stop.is_set():
@@ -244,7 +245,6 @@ def _run(api, adapter, stop, control=None, journal=None):
                     control.active.clear()
             else:
                 control.state("IDLE")
-                queue_checked = poll_queue(api, control.monitor, queue_checked)
                 stop.wait(5)
             delay = 2
         except Exception as error:

@@ -37,7 +37,7 @@ CODE_LABELS = {
     "LEASE_EXPIRED": "job lease expired or was revoked",
 }
 JOB_TYPES = {"MaterialSlide": "Material page", "Question": "Question", "QuestionOption": "Answer option",
-             "ExamScenario": "Exam scenario"}
+             "ExamPaperScenario": "Exam scenario", "ExamScenario": "Exam scenario"}
 LANGUAGES = {"vi": "Vietnamese", "en": "English"}
 PHASES = [("LOADING_MODEL", "Load model"), ("GENERATING", "Generate"), ("UPLOADING", "Upload"), ("COMPLETING", "Complete")]
 STAGE_LABELS = {
@@ -121,7 +121,7 @@ def job_view(job, now):
     index = next((i for i, (key, _) in enumerate(PHASES) if key == phase), 0)
     done, total = job.get("done"), job.get("total")
     if phase == "LOADING_MODEL":
-        bar, step = None, "The first job after the app starts loads the model, which takes about 2 minutes."
+        bar, step = None, "Loading the selected model on this computer."
     elif phase == "GENERATING" and total:
         bar, step = (done, total), f"Chunk {done}/{total} (up to 256 characters each, generated in batches)"
     elif phase == "GENERATING":
@@ -129,12 +129,12 @@ def job_view(job, now):
     else:
         bar, step = (1, 1), dict(PHASES)[phase] + "…"
     meta = [JOB_TYPES.get(job.get("jobType"), job.get("jobType") or "Job")]
-    if job.get("language"):
-        meta.append(LANGUAGES.get(job["language"], job["language"]))
     meta.append(f"{job.get('chars', 0):,} characters")
     return {"title": " · ".join(meta), "jobId": job.get("jobId", ""), "phaseIndex": index, "bar": bar, "step": step,
             "elapsed": clock(now - job.get("startedAt", now)),
-            "phaseElapsed": clock(now - job.get("phaseStartedAt", now))}
+            "phaseElapsed": clock(now - job.get("phaseStartedAt", now)),
+            "model": "Model: " + (job.get("modelId") or "Not provided") + " @ " + (job.get("modelVersion") or "Not provided") +
+                     " · Voice: " + (job.get("voiceId") or "Not provided")}
 
 
 def history_rows(history):

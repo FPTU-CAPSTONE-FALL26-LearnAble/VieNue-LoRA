@@ -4,7 +4,7 @@ It polls a thread-safe Monitor snapshot on a QTimer, so worker threads never tou
 only reads state, so it may stay open while jobs run.
 """
 import time
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
@@ -148,7 +148,7 @@ class MonitorWindow(QWidget):
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(6)
         self.facts = {}
-        for index, (key, title) in enumerate([("device", "Device"), ("model", "Model"), ("contact", "Last server contact"),
+        for index, (key, title) in enumerate([("device", "Device"), ("model", "Local model package"), ("languages", "Supported languages"), ("contact", "Last server contact"),
                                               ("expiry", "Device token"), ("problem", "Last error")]):
             grid.addWidget(_label(title, "hint", wrap=False), index, 0)
             value = _label("", "value")
@@ -169,6 +169,9 @@ class MonitorWindow(QWidget):
         self.job_id = _label("", "hint")
         box.addWidget(self.job_title)
         box.addWidget(self.job_id)
+        self.job_model = _label("", "hint")
+        self.job_model.setTextFormat(Qt.PlainText)
+        box.addWidget(self.job_model)
         steps = QHBoxLayout()
         steps.setSpacing(6)
         self.steps = []
@@ -193,15 +196,6 @@ class MonitorWindow(QWidget):
         job_layout.addWidget(self.job_box)
         layout.addWidget(job)
 
-        queue, queue_layout = _card("Local TTS queue on the server")
-        queue_layout.addWidget(_label("Material pages, questions and exam scenarios of the account this device is paired with. "
-                                      "Exam scenarios appear once the server is updated.", "hint"))
-        self.queue_summary = _label("", "pill")
-        queue_layout.addWidget(self.queue_summary)
-        self.queue_table = _table(["Type", "Status", "Model version", "Jobs", "Claimable here"])
-        queue_layout.addWidget(self.queue_table)
-        layout.addWidget(queue)
-
         history, history_layout = _card("Recent jobs (this session)")
         self.history_empty = _label("No job has finished since the app started.", "hint")
         history_layout.addWidget(self.history_empty)
@@ -222,6 +216,7 @@ class MonitorWindow(QWidget):
         self.raise_()
         self.activateWindow()
 
+    @Slot()
     def refresh(self):
         if not self.isVisible():
             return
@@ -236,6 +231,7 @@ class MonitorWindow(QWidget):
         self.state_detail.setText(explanation)
         self.facts["device"].setText(info.get("device") or "Not named")
         self.facts["model"].setText(info.get("model") or "Not selected")
+        self.facts["languages"].setText(info.get("languages") or "Not declared")
         self.facts["contact"].setText(model.ago(snap["contact"], now))
         expiry, expiry_tone = model.expiry_text(snap["credentialExpires"])
         self.facts["expiry"].setText(expiry)
@@ -248,6 +244,7 @@ class MonitorWindow(QWidget):
         if job:
             self.job_title.setText(job["title"])
             self.job_id.setText("Job " + job["jobId"])
+            self.job_model.setText(job["model"])
             for index, step in enumerate(self.steps):
                 tone = "success" if index < job["phaseIndex"] else "info" if index == job["phaseIndex"] else "muted"
                 _tone(step, tone)
@@ -258,12 +255,6 @@ class MonitorWindow(QWidget):
                 self.bar.setValue(job["bar"][0])
             self.job_step.setText(job["step"])
             self.job_time.setText(f"This step {job['phaseElapsed']} · total {job['elapsed']}")
-
-        summary, queue_tone, rows = model.queue_view(snap["queue"])
-        self.queue_summary.setText(summary)
-        _tone(self.queue_summary, queue_tone)
-        self.queue_table.setVisible(bool(rows))
-        _fill(self.queue_table, rows)
 
         history = model.history_rows(snap["history"])
         self.history_empty.setVisible(not history)

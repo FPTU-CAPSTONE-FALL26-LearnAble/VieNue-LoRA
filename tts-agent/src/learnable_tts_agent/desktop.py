@@ -17,6 +17,7 @@ from .credentials import timestamp
 from .lifecycle import Control, Journal, Monitor, setup_logging, close_logging
 from .model_manager import download, verify
 from .runtime_process import RuntimeAdapter, doctor
+from .pairing import describe_model, pair_device, pairing_message, read_model_summary
 
 log = logging.getLogger("learnable_tts_agent.desktop")
 OFFLINE_NOTICE_SECONDS = 30
@@ -34,10 +35,10 @@ def startup_failure(stage, error):
     return "STARTUP_FAILED"
 
 
-def main():
+def main(on_ready=None):
     if sys.platform != "win32":
         raise SystemExit("The desktop application requires Windows 10/11 x64")
-    from PySide6.QtCore import QObject, QTimer, Signal
+    from PySide6.QtCore import QObject, QTimer, Signal, Slot, Qt
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
         QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QStyle, QSystemTrayIcon)
@@ -77,11 +78,12 @@ def main():
         state = Signal(str, str)
         done = Signal(str, str)
 
-    class Tray:
+    class Tray(QObject):
         def __init__(self):
-            self.events = Events()
-            self.events.state.connect(self.state)
-            self.events.done.connect(self.finished)
+            super().__init__()
+            self.events = Events(self)
+            self.events.state.connect(self.state, Qt.QueuedConnection)
+            self.events.done.connect(self.finished, Qt.QueuedConnection)
             self.thread = None
             self.monitor = Monitor()
             self.control = Control(lambda state, code: self.events.state.emit(state, code), self.monitor)
@@ -91,6 +93,8 @@ def main():
             self.offline_noticed = False
             self.expiry_noticed = None
             self.monitor_window = None
+            self.pair_window = None
+            self.result_window = None
             self.busy = False
             self.exiting = False
             self.pending = None
@@ -106,6 +110,7 @@ def main():
                     self.settings = adopted
             except (ValueError, OSError):
                 pass
+            self.model_summary = read_model_summary(self.settings.get("modelDir"))
             self.vault = Credentials()
             self.tray = QSystemTrayIcon(app.style().standardIcon(QStyle.SP_MediaVolume), app)
             self.menu = QMenu()
@@ -141,6 +146,7 @@ def main():
         def notice(self, message):
             self.tray.showMessage("LearnAble TTS Agent", message, QSystemTrayIcon.Warning, 5000)
 
+        @Slot(str, str)
         def state(self, state, code=""):
             self.current_state, self.current_code = state, code
             if state == "OFFLINE":
@@ -196,6 +202,7 @@ def main():
                     control.state("STARTING", "VERIFYING_MODEL")
                     # Disk integrity check is background work; it never loads GPU weights.
                     manifest = verify(Path(model_dir))
+                    self.model_summary = describe_model(manifest)
                     stage = "startup"
                     adapter = RuntimeAdapter(model_dir, self.runtime_command(), manifest)
                     stage = "doctor"
@@ -241,6 +248,7 @@ def main():
             else:
                 callback()
 
+        @Slot()
         def tick(self):
             self.check_warnings()
             if self.thread and self.thread.is_alive():
@@ -280,7 +288,7 @@ def main():
 
         def status_info(self):
             return {"state": self.current_state, "code": self.current_code,
-                    "device": self.settings.get("deviceLabel", ""), "model": Path(self.settings.get("modelDir") or "").name,
+                    "device": self.settings.get("deviceLabel", ""), "model": self.model_summary["model"], "languages": self.model_summary["languages"],
                     "paused": self.control.paused.is_set()}
 
         def background(self, title, callback):
@@ -289,15 +297,33 @@ def main():
                 try:
                     message = callback()
                     self.events.done.emit(title, message or "Done")
-                except Exception:
-                    self.events.done.emit(title, "Operation failed. Check network, package checksum and settings.")
+                except Exception as error:
+                    message = pairing_message(error) if title == "Pair device" else "Operation failed. Check network, package checksum and settings."
+                    self.events.done.emit(title, message)
             threading.Thread(target=task, daemon=True).start()
 
+        @Slot(str, str)
         def finished(self, title, message):
             self.busy = False
-            QMessageBox.information(None, title, message)
+            if self.exiting:
+                self.tick()
+                return
+            self.result_window = QMessageBox(self.monitor_window)
+            self.result_window.setWindowTitle(title)
+            self.result_window.setTextFormat(Qt.PlainText)
+            self.result_window.setText(message)
+            self.result_window.setIcon(QMessageBox.Information)
+            self.result_window.setStandardButtons(QMessageBox.Ok)
+            self.result_window.finished.connect(self.result_closed)
+            self.result_window.open()
             self.settings = read_settings(root)
             self.start()
+
+        @Slot(int)
+        def result_closed(self, result):
+            if self.result_window is not None:
+                self.result_window.deleteLater()
+                self.result_window = None
 
         def logs(self):
             self.open_monitor(tab=1)
@@ -321,52 +347,52 @@ def main():
                     raise ValueError("Unpair the current server before changing the API URL")
                 save_settings(value, root)
                 self.settings = value
+                self.model_summary = read_model_summary(value.get("modelDir"))
             self.start()
 
         def pair(self):
             self.idle_action(self.pair_dialog)
 
+        @Slot()
         def pair_dialog(self):
             base = api_url(self.settings)
-            # A credential the server has rejected (or that expired) may be replaced in place;
-            # a working one must be unpaired first so it is revoked on the server.
             if self.vault.load(base) and self.current_state != "PAIRING_REQUIRED":
                 self.notice("Unpair the current device before pairing another account.")
                 self.start()
                 return
-            dialog = QDialog()
-            dialog.setWindowTitle("LearnAble TTS Agent · Pair Device")
-            form = QFormLayout(dialog)
-            form.addRow(QLabel("Register this device on the lecturer web page, then enter its one-time returned details.\nCredentials expire after eight hours. No lecturer password or JWT is stored here."))
-            token, agent, expiry = QLineEdit(), QLineEdit(), QLineEdit()
-            token.setEchoMode(QLineEdit.Password)
-            form.addRow("Device token", token)
-            form.addRow("Agent ID", agent)
-            form.addRow("Expires at (ISO 8601)", expiry)
-            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-            buttons.accepted.connect(dialog.accept)
-            buttons.rejected.connect(dialog.reject)
-            form.addRow(buttons)
-            accepted = dialog.exec() == QDialog.Accepted
-            registration = {"token": token.text().strip(), "agentId": agent.text().strip(), "expiresAt": expiry.text().strip()}
-            token.clear()
-            if accepted:
-                def check():
-                    api = ApiClient(base, registration["token"])
-                    try:
-                        model_dir = self.settings.get("modelDir")
-                        if not model_dir:
-                            raise ValueError("Select a model first")
-                        manifest = verify(Path(model_dir))
-                        api.post("tts-agents/heartbeat", {"modelVersion": manifest["modelVersion"], "capabilities": "{}"})
-                        self.vault.save(base, registration)
-                        return "Device paired. Existing credentials expire after eight hours."
-                    finally:
-                        api.close()
-                        registration.clear()
-                self.background("Pair device", check)
-            else:
-                self.start()
+            if self.pair_window is not None:
+                self.pair_window.raise_()
+                self.pair_window.activateWindow()
+                return
+            from .pair_dialog import PairDeviceDialog
+            self.pair_window = PairDeviceDialog(self.model_summary, self.monitor_window)
+            self.pair_window.accepted.connect(self.complete_pair)
+            self.pair_window.rejected.connect(self.discard_pair)
+            self.pair_window.open()
+
+        @Slot()
+        def discard_pair(self):
+            if self.pair_window is not None:
+                self.pair_window.clear_sensitive()
+                self.pair_window.deleteLater()
+                self.pair_window = None
+
+        @Slot()
+        def complete_pair(self):
+            if self.pair_window is None:
+                return
+            registration = self.pair_window.registration()
+            self.discard_pair()
+            base = api_url(self.settings)
+            def check():
+                try:
+                    self.model_summary = pair_device(base, registration, self.settings.get("modelDir"), self.vault)
+                    self.monitor.contact()
+                    self.monitor.set_credential_expiry(registration["expiresAt"])
+                    return "Device paired. The model package is verified and the server accepted this device."
+                finally:
+                    registration.clear()
+            self.background("Pair device", check)
 
         def pause(self):
             if self.control.paused.is_set():
@@ -458,6 +484,10 @@ def main():
         instance.close()
         return 1
     controller = Tray()
+    if "--monitor" in sys.argv:
+        controller.open_monitor()
+    if on_ready is not None:
+        on_ready(controller, app)
     try:
         return app.exec()
     finally:

@@ -33,7 +33,8 @@ class RuntimeAdapter:
             raise AgentError("MODEL_MISSING")
         self.model_id = manifest["modelId"]
         self.model_version = manifest["modelVersion"]
-        self.capabilities = {"agentVersion": "0.3.2", "localGpu": True, "protocol": 1}
+        self.capabilities = {"agentVersion": "0.3.4", "localGpu": True, "protocol": 1,
+                             "jobTypes": ["ExamPaperScenario"]}
         self.process = None
         self.local_setup = local_setup
         self.job_object = None

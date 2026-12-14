@@ -5,6 +5,7 @@ from pathlib import Path
 MAX_TAIL_BYTES = 2 * 1024 * 1024
 
 EVENT_LABELS = {
+    "JOB_STARTED": "Job started",
     "JOB_COMPLETE": "Job complete",
     "JOB_FAILED": "Job failed",
     "CONNECTION_FAILED": "Server unreachable",

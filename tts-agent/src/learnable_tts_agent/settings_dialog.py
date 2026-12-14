@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from .config import DEFAULT_API_URL
+from .pairing import read_model_summary
 from .theme import STYLE, logo_header
 
 
@@ -51,9 +52,13 @@ class SettingsDialog(QDialog):
         card_layout.setSpacing(14)
         card_layout.addWidget(_label("Device & model", "cardTitle"))
         card_layout.addLayout(self._field("deviceLabel", "Device name", "For example: Lecturer laptop"))
-        card_layout.addLayout(self._field("modelDir", "Verified model folder", "Choose the installed model package",
+        card_layout.addLayout(self._field("modelDir", "Model folder", "Choose the installed model package",
                                           "Pick the model folder that contains manifest.json and manifest.sha256.",
                                           browse=("Browse…", self.browse_model)))
+        self.model_details = _label("", "hint")
+        card_layout.addWidget(self.model_details)
+        self.fields["modelDir"].editingFinished.connect(self.refresh_model)
+        self.refresh_model()
         layout.addWidget(card)
 
         panel = QFrame()
@@ -136,6 +141,11 @@ class SettingsDialog(QDialog):
         folder = QFileDialog.getExistingDirectory(self, "Choose model folder", self.fields["modelDir"].text())
         if folder:
             self.fields["modelDir"].setText(folder)
+            self.refresh_model()
+
+    def refresh_model(self):
+        info = read_model_summary(self.fields["modelDir"].text().strip())
+        self.model_details.setText(info["model"] + "\nSupported languages: " + info["languages"])
 
     def browse_runtime(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose trusted runtime", self.runtime.text(), "Applications (*.exe)")

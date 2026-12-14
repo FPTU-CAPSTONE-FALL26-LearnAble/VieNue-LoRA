@@ -15,7 +15,7 @@ STATES = frozenset("STARTING PAIRING_REQUIRED MODEL_SETUP_REQUIRED IDLE CLAIMING
 
 JOB_PHASES = ("LOADING_MODEL", "GENERATING", "UPLOADING", "COMPLETING")
 STAGES = frozenset("startup verify doctor heartbeat claim queue lease generate upload-url upload complete".split())
-LOG_EVENTS = frozenset({"JOB_COMPLETE", "JOB_FAILED", "CONNECTION_FAILED", "RECOVERY", "AUTH_REQUIRED",
+LOG_EVENTS = frozenset({"JOB_STARTED", "JOB_COMPLETE", "JOB_FAILED", "CONNECTION_FAILED", "RECOVERY", "AUTH_REQUIRED",
                         "REQUEST_FAILED", "STARTUP_FAILED", "CREDENTIAL_EXPIRED"})
 
 
@@ -35,7 +35,9 @@ class Monitor:
         text = job.get("textSnapshot") or ""
         with self._lock:
             self._job = {"jobId": str(job.get("jobId", "")), "jobType": job.get("jobType") or "MaterialSlide",
-                         "language": job.get("language") or "", "chars": len(text), "phase": "LOADING_MODEL",
+                         "language": job.get("language") or "", "modelId": job.get("modelId") or "",
+                         "modelVersion": job.get("modelVersion") or "", "voiceId": job.get("voiceId") or "",
+                         "chars": len(text), "phase": "LOADING_MODEL",
                          "done": None, "total": None, "startedAt": now or time.time()}
             self._job["phaseStartedAt"] = self._job["startedAt"]
 
@@ -162,6 +164,13 @@ class SafeFormatter(logging.Formatter):
         from uuid import UUID
         try:
             payload["jobId"] = str(UUID(job_id))
+        except (ValueError, TypeError, AttributeError):
+            pass
+        job_type = getattr(record, "jobType", None)
+        if job_type in ("MaterialSlide", "Question", "QuestionOption", "ExamPaperScenario"):
+            payload["jobType"] = job_type
+        try:
+            payload["paperId"] = str(UUID(getattr(record, "paperId", None)))
         except (ValueError, TypeError, AttributeError):
             pass
         for name in ("durationSeconds", "wavBytes", "audioSeconds"):

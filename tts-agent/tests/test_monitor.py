@@ -270,7 +270,7 @@ class MonitorModelTests(unittest.TestCase):
         loading = model.job_view({"jobType": "Question", "language": "en", "chars": 1524, "phase": "LOADING_MODEL",
                                   "startedAt": now - 65, "phaseStartedAt": now - 65}, now)
         self.assertEqual((0, None, "01:05"), (loading["phaseIndex"], loading["bar"], loading["elapsed"]))
-        self.assertEqual("Question · English · 1,524 characters", loading["title"])
+        self.assertEqual("Question · 1,524 characters", loading["title"])
         generating = model.job_view({"phase": "GENERATING", "done": 2, "total": 6, "startedAt": now, "phaseStartedAt": now}, now)
         self.assertEqual((1, (2, 6)), (generating["phaseIndex"], generating["bar"]))
         self.assertIsNone(model.job_view(None, now))
@@ -290,7 +290,7 @@ class MonitorModelTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32" and importlib.util.find_spec("PySide6"), "Qt/Windows required")
 class MonitorWindowTests(unittest.TestCase):
-    def test_window_renders_running_job_and_queue(self):
+    def test_window_renders_running_job_without_server_queue(self):
         from PySide6.QtWidgets import QApplication
         with patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}):
             owned = QApplication.instance() is None
@@ -305,7 +305,8 @@ class MonitorWindowTests(unittest.TestCase):
                 window.show_tab(0)
                 self.assertEqual((0, 12, 3), (window.bar.minimum(), window.bar.maximum(), window.bar.value()))
                 self.assertTrue(window.job_box.isVisibleTo(window))
-                self.assertIn("does not support", window.queue_summary.text())
+                self.assertFalse(hasattr(window, "queue_summary"))
+                self.assertIn("Voice: learnable_vi", window.job_model.text())
                 self.assertEqual("Generating audio", window.state_pill.text())
                 window.timer.stop()
                 window.logs.timer.stop()
